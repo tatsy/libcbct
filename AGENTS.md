@@ -57,22 +57,21 @@
 
 ### Backend Selection and Data Movement
 
-- Select implementations per operator, with an overall backend setting supplying defaults and operator-specific settings providing overrides.
+- Select one backend and one device per reconstruction. Run all operators in the same execution context. Do not introduce per-operator backend overrides or mixed-backend pipelines.
 - Treat CPU, CUDA, and Vulkan as execution/resource backends. CUDA operators use Slang PTX with CUDA memory and cuFFT. The `slang-ptx` CLI backend name has been retired; use `cuda` and do not restore a compatibility alias for that CLI name.
 - Use backend-neutral buffer/view interfaces carrying shape, type, layout, and device/context ownership. Keep raw CUDA and Vulkan handles inside backend adapters.
 - Centralize allocation, transfers, synchronization, workspace reuse, FFT plans, and kernel/pipeline lifetimes in execution sessions and backend services.
-  - Keep consecutive operations on the same device resident in device memory and reuse their stream or command batch. Avoid adding a transfer or host wait at every operator boundary.
-  - Support mixed-backend pipelines by inserting required transfers and synchronization at backend boundaries. Initially use host staging for CUDA-Vulkan transfers; direct interop is a later optimization.
-  - Keep the reconstruction volume on the backprojection backend throughout the FDK projection loop. Transfer filtered projections when necessary rather than moving the volume for every projection.
-  - Reuse immutable weights and filter coefficients. Define ownership and update rules so that stale copies of mutable buffers cannot be reused.
+  - For GPU reconstruction, limit host-device transfers to uploading inputs and downloading final results. Keep all intermediate data and the reconstruction volume on the selected device throughout the FDK projection loop.
+  - Reuse the GPU stream or command batch across operators. Avoid unnecessary host waits at operator boundaries.
+  - Reuse immutable weights and filter coefficients. Keep buffers alive until all operations using them have completed.
   - Validate operator availability, context compatibility, device limits, and required features before execution. Report explicitly requested unsupported configurations clearly; fallback behavior must follow a defined selection policy.
 - Keep Slang CUDA/PTX and SPIR-V parameter packing and reflection handling inside their respective adapters. Reconstruction recipes must not depend on shader ABI layouts.
 
 ### Incremental Migration and Validation
 
 - First define operator contracts and minimal common buffer/execution interfaces, extract CPU operators, and implement one shared FDK recipe.
-- Then adapt the existing CUDA/PTX and Vulkan implementations to the operator interfaces, followed by mixed-backend execution and per-operator command-line selection.
+- Then adapt the existing CUDA/PTX and Vulkan implementations to the operator interfaces so each backend can run the complete shared FDK recipe independently.
 - Preserve existing reconstruction classes and their public APIs during migration. Convert them to thin configuration wrappers around the shared recipe after correctness and performance have been verified.
-- Keep existing implementations as comparison references until their replacements are validated. Test individual operators, complete reconstruction, and mixed-backend combinations, including FFT normalization, interpolation boundaries, partial tiles, and accumulation.
+- Keep existing implementations as comparison references until their replacements are validated. Test individual operators and complete reconstruction on each backend, including FFT normalization, interpolation boundaries, partial tiles, and accumulation.
 - Preserve the existing FDK comparison target of maximum absolute error below `1e-6` on the established fixtures; choose additional operator tolerances according to their numerical behavior.
 - Compare execution time, transfer volume, and allocation counts to detect regressions. Keep CPU-only builds and optional-backend configurations working throughout migration.
