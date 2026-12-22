@@ -15,10 +15,14 @@ TYPED_TEST(ScalarLeft, PromotesAndPreservesOperandOrder) {
     using R = vec_t<double, V::dims>;
     V a;
     for (int i = 0; i < V::dims; ++i) a[i] = static_cast<typename V::scalar_t>(i + 1);
-    static_assert(std::is_same_v<decltype(12.0 + a), R>);
-    static_assert(std::is_same_v<decltype(12.0 - a), R>);
-    static_assert(std::is_same_v<decltype(12.0 * a), R>);
-    static_assert(std::is_same_v<decltype(12.0 / a), R>);
+    static_assert(std::is_same_v<decltype(12.0 + a), R>,
+                  "API contract: A double on the left of operator+ must produce a double vector of the same dimension");
+    static_assert(std::is_same_v<decltype(12.0 - a), R>,
+                  "API contract: A double on the left of operator- must produce a double vector of the same dimension");
+    static_assert(std::is_same_v<decltype(12.0 * a), R>,
+                  "API contract: A double on the left of operator* must produce a double vector of the same dimension");
+    static_assert(std::is_same_v<decltype(12.0 / a), R>,
+                  "API contract: A double on the left of operator/ must produce a double vector of the same dimension");
     const auto sum = 12.0 + a;
     const auto difference = 12.0 - a;
     const auto product = 12.0 * a;

@@ -80,6 +80,11 @@ if (LIBCBCT_WITH_VULKAN)
   include(cmake/VulkanDependencies.cmake)
 endif()
 
+if (APPLE AND LIBCBCT_WITH_VULKAN)
+  get_filename_component(LIBCBCT_VULKAN_LIB_DIR "${Vulkan_LIBRARY}" DIRECTORY)
+  list(APPEND CMAKE_BUILD_RPATH "${LIBCBCT_VULKAN_LIB_DIR}")
+endif()
+
 # ===============================================
 # Slang
 # ===============================================
