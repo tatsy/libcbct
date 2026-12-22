@@ -20,9 +20,10 @@ constexpr bool arithmetic() {
     }
     return (a == a) && !(a != a) && (a != sum) && !(a == sum);
 }
-static_assert(arithmetic<2>());
-static_assert(arithmetic<3>());
-static_assert(arithmetic<4>());
+static_assert(arithmetic<2>(),
+              "API contract: Vector arithmetic and comparisons must work in constant expressions");
+static_assert(arithmetic<3>(),
+              "API contract: Vector arithmetic and comparisons must work in constant expressions");
+static_assert(arithmetic<4>(),
+              "API contract: Vector arithmetic and comparisons must work in constant expressions");
 }  // namespace libcbct::tests
-
-int main() { return 0; }

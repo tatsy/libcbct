@@ -16,12 +16,16 @@ constexpr bool constructorsAndIndexing() {
     for (int i = 0; i < N; ++i) if (assigned[i] != i + 1) return false;
     return true;
 }
-static_assert(constructorsAndIndexing<2>());
-static_assert(constructorsAndIndexing<3>());
-static_assert(constructorsAndIndexing<4>());
-static_assert(vec2i(1, 2)[1] == 2);
-static_assert(vec3i(1, 2, 3)[2] == 3);
-static_assert(vec4i(1, 2, 3, 4)[3] == 4);
+static_assert(constructorsAndIndexing<2>(),
+              "API contract: Vector construction, indexing and assignment must work in constant expressions");
+static_assert(constructorsAndIndexing<3>(),
+              "API contract: Vector construction, indexing and assignment must work in constant expressions");
+static_assert(constructorsAndIndexing<4>(),
+              "API contract: Vector construction, indexing and assignment must work in constant expressions");
+static_assert(vec2i(1, 2)[1] == 2,
+              "API contract: Component constructors must preserve component order in constant expressions");
+static_assert(vec3i(1, 2, 3)[2] == 3,
+              "API contract: Component constructors must preserve component order in constant expressions");
+static_assert(vec4i(1, 2, 3, 4)[3] == 4,
+              "API contract: Component constructors must preserve component order in constant expressions");
 }  // namespace libcbct::tests
-
-int main() { return 0; }

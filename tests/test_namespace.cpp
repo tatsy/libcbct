@@ -20,7 +20,7 @@ TEST(Namespace, PublicTypesCoexistWithConsumerTypes) {
     static_assert(!std::is_same_v<::RampFilter, cbct::RampFilter>);
     const cbct::Geometry geometry(cbct::vec2i(8, 8), cbct::vec2f(1.0f, 1.0f), cbct::vec3i(4, 4, 4), 100.0f, 400.0f);
     const cbct::VolumeF32 volume(4, 4, 4);
-    const cbct::FeldkampCpu reconstruction(cbct::RampFilter::RamLak);
+    static_assert(std::is_constructible_v<cbct::Feldkamp, cbct::RampFilter>);
     EXPECT_EQ(geometry.volSize.x, volume.size<0>());
 }
 
@@ -42,10 +42,6 @@ TEST(Namespace, LoggingAndChecksWorkInConsumerScope) {
     EXPECT_EQ(cbct::STR_FMT("value={}", 7), "value=7");
     EXPECT_THROW(cbct::LIBCBCT_THROW<cbct::InvalidArgument>("invalid value"), cbct::InvalidArgument);
     cbct::LIBCBCT_ASSERT(true, "A consumer can invoke the assertion function");
-#if defined(LIBCBCT_WITH_CUDA)
-    EXPECT_NO_THROW(CUDA_CHECK(cudaSuccess));
-    EXPECT_NO_THROW(CUFFT_CHECK(CUFFT_SUCCESS));
-#endif
 }
 
 }  // namespace consumer

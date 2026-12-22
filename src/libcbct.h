@@ -19,15 +19,9 @@
 #include "IO/RawVolumeExporter.h"
 
 #include "Reconstruction/ReconstructionBase.h"
-#include "Reconstruction/FeldkampCpu.h"
-
-#if defined(LIBCBCT_WITH_CUDA)
-#include "Reconstruction/FeldkampCuda.h"
-#endif  // LIBCBCT_WITH_CUDA
-
-#if defined(LIBCBCT_WITH_VULKAN)
-#include "Reconstruction/FeldkampVulkan.h"
-#endif
+#include "Reconstruction/Feldkamp.h"
+#include "Reconstruction/VulkanOperators.h"
+#include "Utils/VulkanCompute.h"
 
 #include "Settings/SettingsImporterBase.h"
 #include "Settings/JsonSettingImporter.h"

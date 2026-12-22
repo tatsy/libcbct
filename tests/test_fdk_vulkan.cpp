@@ -4,15 +4,10 @@
 #include <optional>
 
 #include "Phantom.h"
-#include "Reconstruction/FeldkampCpu.h"
-#include "Reconstruction/FeldkampVulkan.h"
+#include "FdkReference.h"
+#include "Reconstruction/Feldkamp.h"
 #include "Utils/SlangSpirvKernel.h"
 #include "Utils/VulkanFft.h"
-
-#if defined(LIBCBCT_WITH_CUDA)
-#include <cuda_runtime.h>
-#include "Reconstruction/FeldkampCuda.h"
-#endif
 
 namespace libcbct::tests {
 
@@ -84,56 +79,48 @@ TEST_F(VulkanKernelTest, ReflectedBindingsRejectUnknownOrUnassignedArguments) {
     EXPECT_THROW(kernel.dispatch(batch, { 1, 1, 1 }), InvalidArgument);
 }
 
-class FeldkampVulkanTest : public ::testing::TestWithParam<RampFilter> {
+class FeldkampTest : public ::testing::TestWithParam<RampFilter> {
 protected:
+    std::optional<Feldkamp> fdk;
     void SetUp() override {
         try {
-            if (VulkanComputeContext::availableDevices().empty()) GTEST_SKIP() << "No Vulkan compute device";
+            fdk.emplace(GetParam());
         } catch (const VulkanUnavailable &error) {
             GTEST_SKIP() << error.what();
         }
     }
-    void compare(const VolumeF32 &sinogram, const Geometry &geometry) {
-        const auto cpu = FeldkampCpu(GetParam()).reconstruct(sinogram, geometry);
-        const auto vulkan = FeldkampVulkan(LIBCBCT_SLANG_KERNEL_DIR, GetParam()).reconstruct(sinogram, geometry);
-        EXPECT_LT(maxAbsDiff(cpu, vulkan), 1e-6);
-#if defined(LIBCBCT_WITH_CUDA)
-        int count = 0;
-        if (cudaGetDeviceCount(&count) == cudaSuccess && count > 0) {
-            const auto cuda = FeldkampCuda(GetParam()).reconstruct(sinogram, geometry);
-            EXPECT_LT(maxAbsDiff(cuda, vulkan), 1e-6);
-        }
-#endif
-    }
 };
 
-TEST_P(FeldkampVulkanTest, MatchesCpuForSpherePhantom) {
+TEST_P(FeldkampTest, ReconstructsSphereAttenuation) {
     const PhantomSetup setup;
-    compare(makeSphereSinogram(setup, { { 2.0, 1.0, 0.0, 6.0, 0.02 }, { 0.0, 0.0, 7.0, 3.0, 0.02 } }),
-            setup.geometry());
+    const auto input = makeSphereSinogram(setup, kFdkSpheres);
+    const auto volume = fdk->reconstruct(input, setup.geometry());
+    EXPECT_LT(maxAbsDiff(volume, fdk_reference::reconstruct(input, setup.geometry(), GetParam())), 1e-6);
+    EXPECT_NEAR(meanInsideSphere(volume, setup, kFdkSpheres[0]), 0.02, 0.0002);
+    EXPECT_NEAR(meanInsideSphere(volume, setup, kFdkSpheres[1]), 0.02, 0.001);
 }
 
-TEST_P(FeldkampVulkanTest, MatchesCpuForPartialTilesAndRectangularDetector) {
-    VolumeF32 sinogram(17, 19, 7);
-    for (int p = 0; p < 7; ++p) {
-        for (int y = 0; y < 19; ++y) {
-            for (int x = 0; x < 17; ++x) sinogram(x, y, p) = 0.01f * (1 + (x + 3 * y + p) % 13);
-        }
-    }
-    compare(sinogram, Geometry(vec2i(17, 19), vec2f(0.8f, 1.1f), vec3i(17, 19, 5), 100.0f, 400.0f));
+TEST_P(FeldkampTest, UsesExplicitDeviceDirectoryAndFilter) {
+    const auto index = fdk->deviceInfo().index;
+    const Feldkamp selected(FeldkampOptions{ GetParam(), LIBCBCT_SLANG_KERNEL_DIR, index });
+    EXPECT_EQ(selected.deviceInfo().index, index);
+    const auto geometry = rectangularFdkGeometry();
+    const auto input = rectangularFdkInput();
+    const auto actual = selected.reconstruct(input, geometry);
+    EXPECT_LT(maxAbsDiff(actual, fdk_reference::reconstruct(input, geometry, GetParam())), 1e-6);
+    const Feldkamp missing(FeldkampOptions{ GetParam(), "missing-spirv", index });
+    EXPECT_THROW(missing.reconstruct(input, geometry), IOError);
+    EXPECT_THROW(fdk->reconstruct(VolumeF32(2, 2, 1), geometry), InvalidArgument);
 }
 
-INSTANTIATE_TEST_SUITE_P(Filters, FeldkampVulkanTest, ::testing::Values(RampFilter::RamLak, RampFilter::SheppLogan),
+INSTANTIATE_TEST_SUITE_P(Filters, FeldkampTest, ::testing::Values(RampFilter::RamLak, RampFilter::SheppLogan),
                          [](const auto &info) { return info.param == RampFilter::RamLak ? "RamLak" : "SheppLogan"; });
 
-TEST(FeldkampVulkanInput, RejectsInvalidInputBeforeLoadingSpirvOrInitializingVulkan) {
-    const FeldkampVulkan fdk("missing-kernels");
-    const PhantomSetup setup;
-    EXPECT_THROW(fdk.reconstruct(VolumeF32(), setup.geometry()), InvalidArgument);
-    EXPECT_THROW(fdk.reconstruct(VolumeF32(1, 2, 1), setup.geometry()), InvalidArgument);
-    auto geometry = setup.geometry();
-    geometry.sod = 0.0f;
-    EXPECT_THROW(fdk.reconstruct(VolumeF32(2, 2, 1), geometry), InvalidArgument);
+TEST(FeldkampInput, RejectsInvalidFilterAndDevice) {
+    EXPECT_THROW((void)Feldkamp(static_cast<RampFilter>(99)), InvalidArgument);
+    FeldkampOptions options;
+    options.deviceIndex = -2;
+    EXPECT_THROW((void)Feldkamp(options), InvalidArgument);
 }
 
 }  // namespace

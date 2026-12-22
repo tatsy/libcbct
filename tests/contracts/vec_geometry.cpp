@@ -15,7 +15,8 @@ TYPED_TEST(VectorGeometry, DeducesDimensionAndUsesEveryComponent) {
     V a;
     V b(T{2});
     for (int i = 0; i < V::dims; ++i) a[i] = static_cast<T>(i + 1);
-    static_assert(std::is_same_v<decltype(dot(a, b)), T>);
+    static_assert(std::is_same_v<decltype(dot(a, b)), T>,
+                  "API contract: dot must return the vector element type");
     EXPECT_EQ(dot(a, b), static_cast<T>(V::dims * (V::dims + 1)));
     const double expectedLength = V::dims == 2 ? 2.2360679774997896964 :
                                   V::dims == 3 ? 3.7416573867739413856 :

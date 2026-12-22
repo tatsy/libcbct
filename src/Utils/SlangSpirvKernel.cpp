@@ -17,18 +17,31 @@ struct UniformLocation {
     std::size_t size;
 };
 
+struct BufferBinding {
+    std::uint32_t index;
+    std::uint32_t count;
+    std::size_t first = 0;
+};
+
 void collectFields(const nlohmann::json &type, std::size_t base, const std::string &prefix, std::size_t pushSize,
                    std::map<std::string, UniformLocation, std::less<>> &uniforms,
-                   std::map<std::string, std::uint32_t, std::less<>> &buffers) {
-    if (type.at("kind") != "struct") throw InvalidArgument("Slang SPIR-V parameters must be a structure");
+                   std::map<std::string, BufferBinding, std::less<>> &buffers) {
+    if (type.at("kind") != "struct") {
+        throw InvalidArgument("Slang SPIR-V parameters must be a structure");
+    }
     for (const auto &field : type.at("fields")) {
         const auto name = prefix + field.at("name").get<std::string>();
         const auto &binding = field.at("binding");
         const auto &fieldType = field.at("type");
         if (binding.at("kind") == "descriptorTableSlot") {
-            if (fieldType.at("kind") != "resource" || fieldType.at("baseShape") != "structuredBuffer"
+            // A fixed-size array consumes one binding, with one descriptor per element.
+            const bool array = fieldType.at("kind") == "array";
+            const auto &resource = array ? fieldType.at("elementType") : fieldType;
+            const auto count = array ? fieldType.at("elementCount").get<std::uint32_t>() : 1u;
+            const auto index = binding.at("index").get<std::uint32_t>();
+            if (!count || resource.at("kind") != "resource" || resource.at("baseShape") != "structuredBuffer"
                 || binding.value("space", 0) != 0 || binding.value("count", 1) != 1
-                || !buffers.emplace(name, binding.at("index").get<std::uint32_t>()).second) {
+                || !buffers.emplace(name, BufferBinding{ index, count }).second) {
                 throw InvalidArgument("Unsupported Slang SPIR-V resource layout: " + name);
             }
         } else if (binding.at("kind") == "uniform") {
@@ -54,7 +67,7 @@ struct SlangSpirvKernel::State {
     VulkanComputeKernel kernel;
     std::vector<std::byte> constants;
     std::map<std::string, UniformLocation, std::less<>> uniforms;
-    std::map<std::string, std::uint32_t, std::less<>> bufferIndices;
+    std::map<std::string, BufferBinding, std::less<>> bindings;
     std::vector<std::optional<VulkanComputeBuffer>> buffers;
     std::set<std::string, std::less<>> assignedUniforms;
 
@@ -67,7 +80,9 @@ SlangSpirvKernel::SlangSpirvKernel(const VulkanComputeContext &context, const st
                                    const std::string &entryPoint) {
     const auto path = directory / (entryPoint + ".spirv.json");
     std::ifstream input(path);
-    if (!input) throw IOError("Cannot open SPIR-V reflection file: " + path.string());
+    if (!input) {
+        throw IOError("Cannot open SPIR-V reflection file: " + path.string());
+    }
     try {
         const auto reflection = nlohmann::json::parse(input);
         if (!reflection.at("parameters").empty() || reflection.at("entryPoints").size() != 1) {
@@ -95,19 +110,31 @@ SlangSpirvKernel::SlangSpirvKernel(const VulkanComputeContext &context, const st
                 throw InvalidArgument("Unsupported Slang SPIR-V parameter block: " + entryPoint);
             }
         }
-        if (!pushSize || !bufferCount)
+        if (!pushSize || !bufferCount) {
             throw InvalidArgument("Slang SPIR-V requires storage buffers and push constants");
-        auto state =
-            std::make_unique<State>(context.createKernel(directory / (entryPoint + ".spv"), bufferCount, pushSize));
-        state->constants.resize(pushSize);
-        state->buffers.resize(bufferCount);
-        collectFields(params.at("type"), 0, "", pushSize, state->uniforms, state->bufferIndices);
-        std::set<std::uint32_t> indices;
-        for (const auto &[name, index] : state->bufferIndices) indices.insert(index);
-        if (state->bufferIndices.size() != bufferCount || indices.size() != bufferCount
-            || *indices.rbegin() >= bufferCount) {
-            throw InvalidArgument("Slang SPIR-V storage bindings must be consecutive from zero");
         }
+        decltype(State::uniforms) uniforms;
+        decltype(State::bindings) bindings;
+        collectFields(params.at("type"), 0, "", pushSize, uniforms, bindings);
+        if (bindings.size() != bufferCount) {
+            throw InvalidArgument("Slang SPIR-V storage binding count mismatch");
+        }
+        std::vector<std::uint32_t> counts(bufferCount);
+        for (const auto &[name, binding] : bindings) {
+            if (binding.index >= bufferCount || counts[binding.index]) {
+                throw InvalidArgument("Slang SPIR-V storage bindings must be consecutive from zero");
+            }
+            counts[binding.index] = binding.count;
+        }
+        auto state = std::make_unique<State>(context.createKernel(directory / (entryPoint + ".spv"), counts, pushSize));
+        // Reflection lists fields by name, while dispatch consumes a flat array in binding order.
+        std::vector<std::size_t> offsets(bufferCount + 1);
+        for (std::size_t i = 0; i < counts.size(); ++i) offsets[i + 1] = offsets[i] + counts[i];
+        for (auto &[name, binding] : bindings) binding.first = offsets[binding.index];
+        state->constants.resize(pushSize);
+        state->buffers.resize(offsets.back());
+        state->bindings = std::move(bindings);
+        state->uniforms = std::move(uniforms);
         state_ = std::move(state);
     } catch (const nlohmann::json::exception &error) {
         throw InvalidArgument("Invalid SPIR-V reflection in " + path.string() + ": " + error.what());
@@ -119,15 +146,27 @@ SlangSpirvKernel::SlangSpirvKernel(SlangSpirvKernel &&) noexcept = default;
 SlangSpirvKernel &SlangSpirvKernel::operator=(SlangSpirvKernel &&) noexcept = default;
 
 void SlangSpirvKernel::setBuffer(std::string_view name, const VulkanComputeBuffer &buffer) {
-    if (!state_) throw InvalidArgument("Moved-from Slang SPIR-V kernel");
-    const auto found = state_->bufferIndices.find(name);
-    if (found == state_->bufferIndices.end())
+    setBufferArray(name, std::span(&buffer, 1));
+}
+
+void SlangSpirvKernel::setBufferArray(std::string_view name, std::span<const VulkanComputeBuffer> buffers) {
+    if (!state_) {
+        throw InvalidArgument("Moved-from Slang SPIR-V kernel");
+    }
+    const auto found = state_->bindings.find(name);
+    if (found == state_->bindings.end()) {
         throw InvalidArgument("Unknown Slang SPIR-V buffer: " + std::string(name));
-    state_->buffers[found->second] = buffer;
+    }
+    if (buffers.size() != found->second.count) {
+        throw InvalidArgument("Slang SPIR-V array length mismatch: " + std::string(name));
+    }
+    for (std::size_t i = 0; i < buffers.size(); ++i) state_->buffers[found->second.first + i] = buffers[i];
 }
 
 void SlangSpirvKernel::setUniformBytes(std::string_view name, std::span<const std::byte> data) {
-    if (!state_) throw InvalidArgument("Moved-from Slang SPIR-V kernel");
+    if (!state_) {
+        throw InvalidArgument("Moved-from Slang SPIR-V kernel");
+    }
     const auto found = state_->uniforms.find(name);
     if (found == state_->uniforms.end() || data.size() != found->second.size) {
         throw InvalidArgument("Slang SPIR-V uniform name or size mismatch: " + std::string(name));
@@ -137,12 +176,18 @@ void SlangSpirvKernel::setUniformBytes(std::string_view name, std::span<const st
 }
 
 void SlangSpirvKernel::dispatch(VulkanComputeBatch &batch, std::array<std::uint32_t, 3> groups) const {
-    if (!state_) throw InvalidArgument("Moved-from Slang SPIR-V kernel");
-    if (state_->assignedUniforms.size() != state_->uniforms.size())
+    if (!state_) {
+        throw InvalidArgument("Moved-from Slang SPIR-V kernel");
+    }
+    if (state_->assignedUniforms.size() != state_->uniforms.size()) {
         throw InvalidArgument("Slang SPIR-V uniforms have not all been assigned");
+    }
     std::vector<VulkanComputeBuffer> buffers;
+    buffers.reserve(state_->buffers.size());
     for (const auto &buffer : state_->buffers) {
-        if (!buffer) throw InvalidArgument("Slang SPIR-V buffers have not all been assigned");
+        if (!buffer) {
+            throw InvalidArgument("Slang SPIR-V buffers have not all been assigned");
+        }
         buffers.push_back(*buffer);
     }
     batch.dispatch(state_->kernel, buffers, state_->constants, groups);

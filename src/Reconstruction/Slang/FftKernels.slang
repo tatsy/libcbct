@@ -25,14 +25,6 @@ struct FftStageParameters {
     int inverse;
 };
 
-struct CropFilteredParameters {
-    StructuredBuffer<float2> padded;
-    RWStructuredBuffer<float> filtered;
-    int length;
-    int detWidth;
-    int detHeight;
-};
-
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void fftPrepareRealKernel(uint3 threadID : SV_DispatchThreadID, uniform FftPrepareRealParameters params) {
@@ -69,10 +61,25 @@ void fftStageKernel(uint3 threadID : SV_DispatchThreadID, uniform FftStageParame
     params.spectrum[second] = a - rotated;
 }
 
+struct ResolveFilteredParameters {
+    StructuredBuffer<float2> inverse;
+    RWStructuredBuffer<float> padded;
+    RWStructuredBuffer<float> filtered;
+    int length;
+    int detWidth;
+    int detHeight;
+};
+
+// The ramp response already includes the inverse normalization. Preserve
+// the entire real inverse and its left crop in the same dispatch.
 [shader("compute")]
 [numthreads(16, 16, 1)]
-void cropFilteredKernel(uint3 threadID : SV_DispatchThreadID, uniform CropFilteredParameters params) {
-    if (threadID.x >= uint(params.detWidth) || threadID.y >= uint(params.detHeight)) return;
-    params.filtered[threadID.y * uint(params.detWidth) + threadID.x] =
-        params.padded[threadID.y * uint(params.length) + threadID.x].x;
+void resolveFilteredKernel(uint3 threadID : SV_DispatchThreadID, uniform ResolveFilteredParameters params) {
+    if (threadID.x >= uint(params.length) || threadID.y >= uint(params.detHeight)) return;
+    uint index = threadID.y * uint(params.length) + threadID.x;
+    float value = params.inverse[index].x;
+    params.padded[index] = value;
+    if (threadID.x < uint(params.detWidth)) {
+        params.filtered[threadID.y * uint(params.detWidth) + threadID.x] = value;
+    }
 }

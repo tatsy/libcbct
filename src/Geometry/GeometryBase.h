@@ -7,7 +7,6 @@
 
 #include "Common/Api.h"
 #include "Utils/Vec.h"
-#include "Utils/CudaUtils.h"
 
 namespace libcbct {
 
@@ -30,7 +29,7 @@ struct LIBCBCT_API Geometry {
     float sdd;
 };
 
-__both__ inline vec3f project(const vec3f &xyz, float theta, const Geometry &geom) {
+inline vec3f project(const vec3f &xyz, float theta, const Geometry &geom) {
     const float cosTheta = cosf(theta);
     const float sinTheta = sinf(theta);
     const float L = xyz.x * cosTheta - xyz.y * sinTheta + geom.sod;
@@ -44,7 +43,7 @@ __both__ inline vec3f project(const vec3f &xyz, float theta, const Geometry &geo
     return vec3f(detUV.x, detUV.y, w);
 }
 
-__both__ inline vec3f vox2pix(const vec3i &xyz, float theta, const Geometry &geom) {
+inline vec3f vox2pix(const vec3i &xyz, float theta, const Geometry &geom) {
     const float cx = geom.volSize.x * 0.5f - 0.5f;
     const float cy = geom.volSize.y * 0.5f - 0.5f;
     const float cz = geom.volSize.z * 0.5f - 0.5f;

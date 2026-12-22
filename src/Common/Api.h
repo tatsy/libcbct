@@ -46,10 +46,4 @@
 #endif
 #endif
 
-#ifdef __CUDACC__
-#define LIBCBCT_HOST_DEVICE __host__ __device__ __forceinline__
-#else
-#define LIBCBCT_HOST_DEVICE LIBCBCT_FORCEINLINE
-#endif
-
 #endif  // LIBCBCT_API_H

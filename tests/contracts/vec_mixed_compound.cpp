@@ -14,10 +14,14 @@ TYPED_TEST(MixedCompound, RetainsLeftTypeAndReturnsReference) {
     using V = TypeParam;
     using T = typename V::scalar_t;
     V a(T{4});
-    static_assert(std::is_same_v<decltype(a += 0.5), V &>);
-    static_assert(std::is_same_v<decltype(a -= 0.5), V &>);
-    static_assert(std::is_same_v<decltype(a *= 1.5), V &>);
-    static_assert(std::is_same_v<decltype(a /= 2.5), V &>);
+    static_assert(std::is_same_v<decltype(a += 0.5), V &>,
+                  "API contract: operator+= must return a reference to the original vector type");
+    static_assert(std::is_same_v<decltype(a -= 0.5), V &>,
+                  "API contract: operator-= must return a reference to the original vector type");
+    static_assert(std::is_same_v<decltype(a *= 1.5), V &>,
+                  "API contract: operator*= must return a reference to the original vector type");
+    static_assert(std::is_same_v<decltype(a /= 2.5), V &>,
+                  "API contract: operator/= must return a reference to the original vector type");
     EXPECT_EQ(&(a += 0.5), &a);
     for (int i = 0; i < V::dims; ++i) EXPECT_EQ(a[i], static_cast<T>(4.5));
     a = V(T{4});

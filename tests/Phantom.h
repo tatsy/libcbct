@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "Common/Constants.h"
@@ -58,8 +59,26 @@ inline VolumeF32 makeSphereSinogram(const PhantomSetup &s, const std::vector<Sph
     return sino;
 }
 
+// Fixed inputs shared by the standalone reference, GPU tests and benchmark.
+inline const std::vector<Sphere> kFdkSpheres = { { 2, 1, 0, 6, 0.02 }, { 0, 0, 7, 3, 0.02 } };
+
+inline Geometry rectangularFdkGeometry() {
+    return Geometry(vec2i(17, 19), vec2f(0.8f, 1.1f), vec3i(17, 19, 5), 100.0f, 400.0f);
+}
+
+inline VolumeF32 rectangularFdkInput() {
+    VolumeF32 sinogram(17, 19, 7);
+    for (int p = 0; p < 7; ++p) {
+        for (int y = 0; y < 19; ++y) {
+            for (int x = 0; x < 17; ++x) sinogram(x, y, p) = 0.01f * (1 + (x + 3 * y + p) % 13);
+        }
+    }
+    return sinogram;
+}
+
 // Mean value inside a sphere shrunk by `shrink`, to avoid partial-volume voxels at the boundary
-inline double meanInsideSphere(const VolumeF32 &vol, const PhantomSetup &s, const Sphere &sp, double shrink = 0.6) {
+template <typename T>
+inline double meanInsideSphere(const Volume<T> &vol, const PhantomSetup &s, const Sphere &sp, double shrink = 0.6) {
     const double vs = s.voxelSize();
     const double r2 = (shrink * sp.radius) * (shrink * sp.radius);
     double sum = 0.0;
@@ -80,11 +99,18 @@ inline double meanInsideSphere(const VolumeF32 &vol, const PhantomSetup &s, cons
     return sum / count;
 }
 
-inline double maxAbsDiff(const VolumeF32 &a, const VolumeF32 &b) {
-    const size_t n = a.size<0>() * a.size<1>() * a.size<2>();
+template <typename T, typename U>
+inline double maxAbsDiff(const Volume<T> &a, const Volume<U> &b) {
+    if (a.template size<0>() != b.template size<0>() || a.template size<1>() != b.template size<1>()
+        || a.template size<2>() != b.template size<2>()) {
+        throw std::runtime_error("Volume shape mismatch");
+    }
+    const auto n = a.numel();
     double m = 0.0;
     for (size_t i = 0; i < n; i++) {
-        m = std::max(m, (double)std::fabs(a.ptr()[i] - b.ptr()[i]));
+        const auto error = std::abs(static_cast<double>(a.ptr()[i]) - b.ptr()[i]);
+        if (!std::isfinite(error)) throw std::runtime_error("Non-finite volume comparison");
+        m = std::max(m, error);
     }
     return m;
 }

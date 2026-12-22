@@ -9,6 +9,16 @@ on:
       - v*
 
 jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test the independent FP64 reference
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLIBCBCT_REFERENCE_ONLY=ON
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure --no-tests=error
+
   build:
     strategy:
       fail-fast: false
@@ -33,8 +43,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+
+      - name: Install Vulkan SDK and Slang compiler
+        uses: jakoch/install-vulkan-sdk-action@a1ad645e5ad5074820eecac037d488aa236da65c # v1.8.2
         with:
-          submodules: true
+          install_runtime: ${{ runner.os == 'Windows' }}
+          install_lavapipe: ${{ runner.os == 'Linux' || runner.os == 'Windows' }}
+          cache: true
 
       - name: Install GCC (macOS)
         if: ${{ runner.os == 'macOS' && matrix.compiler == 'gcc' }}
@@ -74,6 +89,8 @@ jobs:
           SELECTED_CXX: ${{ steps.compiler.outputs.cxx }}
           # OpenCV's Objective-C++ compiler detection also honors CXX.
           CXX: ${{ steps.compiler.outputs.cxx }}
+          # Keep cascading GCC diagnostics small enough to inspect in CI logs.
+          CXXFLAGS: ${{ runner.os == 'macOS' && matrix.compiler == 'gcc' && '-fmax-errors=5' || '' }}
           # Homebrew OpenCV uses libc++; GCC needs dependencies built with libstdc++.
           OPENCV_FROM_SOURCE: ${{ runner.os == 'macOS' && matrix.compiler == 'gcc' && 'ON' || 'OFF' }}
         run: >-
@@ -99,7 +116,31 @@ jobs:
           --parallel 2
 
       - name: Unit tests
+        working-directory: ${{ runner.workspace }}/build
         run: >-
-          ctest --test-dir "${{ runner.workspace }}/build"
+          ctest
           -C Release
           --output-on-failure
+          --output-junit results.xml
+          --no-tests=error
+
+      - name: Check Vulkan test coverage
+        working-directory: ${{ runner.workspace }}/build
+        shell: bash
+        run: |
+          interpreter=python3
+          if [[ "$RUNNER_OS" == "Windows" ]]; then interpreter=python; fi
+          "$interpreter" - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          suite = ET.parse("results.xml").getroot()
+          skipped = int(suite.attrib["skipped"])
+          summary = f'{skipped} of {suite.attrib["tests"]} tests skipped on {os.environ["RUNNER_OS"]}.'
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              print(summary, file=output)
+          if skipped:
+              if os.environ["RUNNER_OS"] != "macOS":
+                  raise SystemExit(summary + " Check the Lavapipe installation.")
+              print("::warning::" + summary + " Verify Vulkan on a physical Mac before merging.")
+          PY
