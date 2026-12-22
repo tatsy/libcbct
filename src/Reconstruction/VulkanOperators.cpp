@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/Constants.h"
 #include "Common/ProgressBar.h"
 #include "Utils/SlangSpirvKernel.h"
 #include "Utils/VulkanFft.h"
@@ -78,7 +79,7 @@ struct VulkanExecutionState {
     VulkanExecutionState(ExecutionContext identity, std::filesystem::path path, int index)
         : context(std::move(identity))
         , device(index)
-        , directory(std::move(path)) {
+        , directory(path.empty() ? std::filesystem::path(LIBCBCT_SLANG_KERNEL_DIR) : std::move(path)) {
         const auto &info = device.deviceInfo();
         if (info.maxWorkGroupInvocations < 256 || info.maxWorkGroupSize[0] < 16 || info.maxWorkGroupSize[1] < 16) {
             throw VulkanUnavailable("Vulkan FDK requires 16 x 16 x 1 compute workgroups");
@@ -595,6 +596,108 @@ void VulkanFdkBackprojection::accumulate(ConstProjectionView filtered, VolumeVie
     op.back.setUniform("scale", scale);
     const auto [x, y, z] = op.shapes.volume;
     op.back.dispatch(op.state->batch(), groups({ x, y }, z));
+}
+
+struct VulkanSiddonProjector::Impl {
+    std::shared_ptr<detail::VulkanExecutionState> state;
+    ProjectionView::Shape detector;
+    VolumeView::Shape volume;
+    SlangSpirvKernel trace;
+
+    Impl(VulkanExecutionSession &session, const Geometry &geometry)
+        : state(session.state_)
+        , trace(state->device, state->directory, "siddonKernel") {
+        const auto &d = geometry.detSize;
+        const auto &v = geometry.volSize;
+        const auto &p = geometry.pixSize;
+        const auto positive = [](float value) { return std::isfinite(value) && value > 0.0f; };
+        if (d.x <= 0 || d.y <= 0 || v.x <= 0 || v.y <= 0 || v.z <= 0 || !positive(p.x) || !positive(p.y)
+            || !positive(geometry.sod) || !positive(geometry.sdd)) {
+            throw InvalidArgument("Siddon requires positive dimensions and finite positive pitches and distances");
+        }
+        // Half-pixel centers and successive voxel faces must remain distinct in FP32.
+        if (std::max(d.x, d.y) > (1 << 23) || std::max({ v.x, v.y, v.z }) > (1 << 24)) {
+            throw InvalidArgument("Siddon grid exceeds float32 coordinate precision");
+        }
+        detector = { static_cast<std::size_t>(d.x), static_cast<std::size_t>(d.y) };
+        volume = { static_cast<std::size_t>(v.x), static_cast<std::size_t>(v.y), static_cast<std::size_t>(v.z) };
+        state->layout(detector, 1);
+        state->layout({ volume[0], volume[1] }, volume[2], 0, true);
+        const auto dispatch = groups(detector);
+        const auto &limits = state->device.deviceInfo().maxWorkGroupCount;
+        if (dispatch[0] > limits[0] || dispatch[1] > limits[1]) {
+            throw InvalidArgument("Siddon detector exceeds device dispatch limits");
+        }
+
+        // Same isotropic voxel spacing as vox2pix. Distances and projected
+        // pixel pitches in the shader are relative to this spacing.
+        const double step = static_cast<double>(v.x) / d.x;
+        const double spacing = static_cast<double>(p.x) * geometry.sod / geometry.sdd / step;
+        const float pixelStep[] = { static_cast<float>(step), static_cast<float>(step * p.y / p.x) };
+        const auto source = static_cast<float>(geometry.sod / spacing);
+        const auto detectorDistance = static_cast<float>((static_cast<double>(geometry.sdd) - geometry.sod) / spacing);
+        const double slope = std::hypot(double(d.x) * p.x, double(d.y) * p.y) / (2.0 * geometry.sdd);
+        if (!positive(static_cast<float>(spacing)) || !positive(pixelStep[1]) || !positive(source)
+            || !std::isfinite(detectorDistance) || !std::isfinite(pixelStep[1] * d.y)
+            || slope * slope > std::numeric_limits<float>::max()
+            || !positive(static_cast<float>(spacing * std::hypot(1.0, slope)))) {
+            throw InvalidArgument("Siddon ray geometry exceeds float32 range");
+        }
+        const std::int32_t detSize[] = { d.x, d.y };
+        const std::int32_t volSize[] = { v.x, v.y, v.z };
+        trace.setUniform("detSize", detSize);
+        trace.setUniform("volSize", volSize);
+        trace.setUniform("pixelStep", pixelStep);
+        trace.setUniform("spacing", static_cast<float>(spacing));
+        trace.setUniform("sourceDistance", source);
+        trace.setUniform("detectorDistance", detectorDistance);
+    }
+
+    void apply(ConstVolumeView voxels, ConstProjectionView pixels, float theta, bool adjoint) {
+        const auto &storage = state->storage(voxels);
+        const auto projection = state->projection(pixels, detector);
+        if (voxels.shape() != volume || voxels.overlaps(pixels) || !std::isfinite(theta)) {
+            throw InvalidArgument("Invalid Siddon volume, overlapping buffers or non-finite angle");
+        }
+        const double angle = theta;
+        float rotation[] = { static_cast<float>(std::cos(angle)), static_cast<float>(std::sin(angle)) };
+        // Preserve exact parallel rays on voxel faces at cardinal views.
+        const double quarter = static_cast<double>(kHalfPi);
+        if (std::abs(theta) <= static_cast<float>(kTwoPi)
+            && theta == static_cast<float>(std::round(angle / quarter) * quarter)) {
+            rotation[0] = std::round(rotation[0]);
+            rotation[1] = std::round(rotation[1]);
+        }
+        trace.setUniform("rotation", rotation);
+        trace.setUniform("adjoint", adjoint ? 1 : 0);
+        trace.setUniform("sliceStride", static_cast<std::uint32_t>(storage.strideBytes / sizeof(float)));
+        trace.setBuffer("projection", projection);
+        // Rays can occupy different blocks within a workgroup. Binding one
+        // block per dispatch avoids non-uniform descriptor indexing.
+        std::size_t first = 0;
+        for (const auto &block : storage.blocks) {
+            const auto end = std::min(volume[2], first + storage.blockDepth);
+            trace.setBuffer("volume", block);
+            trace.setUniform("firstZ", static_cast<int>(first));
+            trace.setUniform("endZ", static_cast<int>(end));
+            trace.dispatch(state->batch(), groups(detector));
+            first = end;
+        }
+    }
+};
+
+VulkanSiddonProjector::VulkanSiddonProjector(VulkanExecutionSession &session, const Geometry &geometry)
+    : impl_(std::make_unique<Impl>(session, geometry)) {
+}
+
+VulkanSiddonProjector::~VulkanSiddonProjector() = default;
+
+void VulkanSiddonProjector::project(ConstVolumeView volume, ProjectionView projection, float theta) const {
+    impl_->apply(volume, projection, theta, false);
+}
+
+void VulkanSiddonProjector::adjointAdd(ConstProjectionView projection, VolumeView volume, float theta) const {
+    impl_->apply(volume, projection, theta, true);
 }
 
 }  // namespace libcbct

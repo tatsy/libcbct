@@ -1,10 +1,32 @@
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cmath>
+
 #include "FdkReference.h"
 #include "Phantom.h"
+#include "SiddonReference.h"
 
 namespace libcbct::testing_utils {
 namespace {
+
+TEST(SiddonReference, CentralRayLengthsAndSegmentEndpoints) {
+    const Geometry g(vec2i(1, 1), vec2f(6, 6), vec3i(3, 3, 3), 10, 20);
+    auto lengths = [](const Geometry &geometry, double angle) {
+        std::array<double, 27> weights{};
+        visitSiddonWeights(geometry, angle, [&](int, int voxel, double length) { weights[voxel] = length; });
+        return weights;
+    };
+    const auto horizontal = lengths(g, 0);
+    const auto diagonal = lengths(g, static_cast<double>(kPi) / 4);
+    const Geometry shortRay(vec2i(1, 1), vec2f(12, 12), vec3i(3, 3, 3), 1, 2);
+    const auto clipped = lengths(shortRay, 0);
+    for (int i = 0; i < 27; ++i) {
+        EXPECT_NEAR(horizontal[i], i >= 12 && i <= 14 ? 1.0 : 0.0, 1e-12);
+        EXPECT_NEAR(diagonal[i], i == 11 || i == 13 || i == 15 ? std::sqrt(2.0) : 0.0, 1e-12);
+        EXPECT_NEAR(clipped[i], i == 13 ? 2.0 : 0.0, 1e-12);
+    }
+}
 
 class FdkReference : public ::testing::TestWithParam<RampFilter> {};
 

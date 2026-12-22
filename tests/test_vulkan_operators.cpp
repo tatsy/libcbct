@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <complex>
@@ -14,6 +15,7 @@
 #include "Phantom.h"
 #include "Reconstruction/FilterUtils.h"
 #include "Reconstruction/VulkanOperators.h"
+#include "SiddonReference.h"
 #include "Utils/SlangSpirvKernel.h"
 
 namespace libcbct::tests {
@@ -428,6 +430,153 @@ TEST_F(VulkanOperators, AllSixteenDescriptorsReceiveTheirOwnSlice) {
     for (int z = 0; z < 16; ++z) {
         EXPECT_EQ(output[z], 1.5f + (z - 7.5f) / 16);
     }
+}
+
+TEST_F(VulkanOperators, SiddonMatchesIndependentWeightsAndAdjointAcrossBlocks) {
+    const Geometry g(vec2i(11, 9), vec2f(1.1f, 1.7f), vec3i(7, 5, 5), 9, 16);
+    const std::array angles{ 0.0f, 0.341f, -0.74f, 2.28f, 3.13f };
+    const VulkanSiddonProjector projector(*session, g);
+    constexpr int pixels = 11 * 9, voxels = 7 * 5 * 5;
+    std::vector<float> x(voxels), y(pixels * angles.size());
+    for (int i = 0; i < voxels; ++i) {
+        x[i] = (i * 7 % 19 - 9) * 0.0125f;
+    }
+    for (std::size_t i = 0; i < y.size(); ++i) {
+        y[i] = (int(i * 13 % 29) - 14) * 0.0075f;
+    }
+    std::vector<double> expectedAx(y.size()), expectedAty(x.size());
+    for (std::size_t i = 0; i < angles.size(); ++i) {
+        testing_utils::visitSiddonWeights(g, angles[i], [&](int pixel, int voxel, double length) {
+            expectedAx[i * pixels + pixel] += length * x[voxel];
+            expectedAty[voxel] += length * y[i * pixels + pixel];
+        });
+    }
+
+    auto data = session->allocateSinogram({ 11, 9, angles.size() }, 2);
+    auto forward = session->allocateSinogram({ 11, 9, angles.size() }, 3);
+    session->upload(y, data);
+    double forwardError = 0, adjointError = 0, dotError = 0;
+    for (const int depth : { 0, 1, 2 }) {
+        SCOPED_TRACE(depth);
+        auto volume = session->allocateVolume({ 7, 5, 5 }, depth);
+        auto adjoint = session->allocateVolume({ 7, 5, 5 }, depth);
+        std::vector<float> ax(y.size(), -99.0f), aty(x.size());
+        session->upload(x, volume);
+        session->upload(ax, forward);
+        session->zero(adjoint);
+        const auto before = session->statistics();
+        for (std::size_t i = 0; i < angles.size(); ++i) {
+            projector.project(volume, forward.slice(i), angles[i]);
+            projector.adjointAdd(data.slice(i), adjoint, angles[i]);
+        }
+        EXPECT_EQ(session->statistics().bufferAllocations, before.bufferAllocations);
+        EXPECT_EQ(session->statistics().transferBytes, before.transferBytes);
+        session->download(forward, ax);
+        session->download(adjoint, aty);
+        forwardError = std::max(forwardError, maximumError(ax, expectedAx));
+        adjointError = std::max(adjointError, maximumError(aty, expectedAty));
+        double lhs = 0, rhs = 0;
+        for (std::size_t i = 0; i < y.size(); ++i) {
+            lhs += double(ax[i]) * y[i];
+        }
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            rhs += double(aty[i]) * x[i];
+        }
+        dotError = std::max(dotError, std::abs(lhs - rhs));
+        EXPECT_LT(forwardError, 1e-6);
+        EXPECT_LT(adjointError, 1e-6);
+        EXPECT_LT(dotError, 1e-6);
+    }
+    RecordProperty("max_forward_error", std::format("{:.9g}", forwardError));
+    RecordProperty("max_adjoint_error", std::format("{:.9g}", adjointError));
+    RecordProperty("max_dot_error", std::format("{:.9g}", dotError));
+}
+
+TEST_F(VulkanOperators, SiddonParallelRaysUseHalfOpenFacesAndAccumulateOnDevice) {
+    // Voxel pitch is one. A ray on the middle Z face belongs to the second block.
+    const Geometry g(vec2i(1, 1), vec2f(8, 8), vec3i(4, 2, 2), 10, 20);
+    const VulkanSiddonProjector projector(*session, g);
+    auto volume = session->allocateVolume({ 4, 2, 2 }, 1);
+    auto result = session->allocateVolume({ 4, 2, 2 }, 1);
+    auto views = session->allocateSinogram({ 1, 1, 4 }, 2);
+    const float pi = kPi, halfPi = kHalfPi;
+    const std::array angles{ 0.0f, pi, halfPi, -halfPi };
+    std::array<float, 16> values{}, actual{};
+    for (int i = 0; i < 16; ++i) {
+        values[i] = float(i);
+    }
+    session->upload(values, volume);
+    session->upload(values, result);
+    for (std::size_t i = 0; i < angles.size(); ++i) {
+        projector.project(volume, views.slice(i), angles[i]);
+        projector.adjointAdd(views.slice(i), result, angles[i]);
+    }
+    std::array<float, 4> projected{};
+    session->download(views, projected);
+    session->download(result, actual);
+    const std::array expected{ 54.0f, 54.0f, 24.0f, 24.0f };
+    EXPECT_EQ(projected, expected);
+    for (int i = 0; i < 16; ++i) {
+        EXPECT_EQ(actual[i], values[i] + (i >= 12 ? 108 : 0) + (i == 10 || i == 14 ? 48 : 0));
+    }
+}
+
+TEST_F(VulkanOperators, SiddonCrossesTiedPlanesAndClipsToFiniteSegments) {
+    const Geometry g(vec2i(1, 1), vec2f(6, 6), vec3i(3, 3, 3), 10, 20);
+    const Geometry shortRay(vec2i(1, 1), vec2f(12, 12), vec3i(3, 3, 3), 1, 2);
+    auto volume = session->allocateVolume({ 3, 3, 3 }, 2);
+    auto views = session->allocateSinogram({ 1, 1, 2 });
+    std::vector<float> values(27, -10.0f);
+    values[11] = 1;
+    values[13] = 2;
+    values[15] = 3;
+    session->upload(values, volume);
+    VulkanSiddonProjector(*session, g).project(volume, views.slice(0), static_cast<float>(kPi) / 4);
+    VulkanSiddonProjector(*session, shortRay).project(volume, views.slice(1), 0);
+    std::array<float, 2> output{};
+    session->download(views, output);
+    EXPECT_NEAR(output[0], 6 * std::sqrt(2.0), 1e-6);
+    EXPECT_EQ(output[1], 4.0f);
+}
+
+TEST_F(VulkanOperators, SiddonAdjointAccumulatesAcrossWorkgroups) {
+    // Every ray crosses the same unit voxel. At this source distance all
+    // path lengths round to one, so a missing atomic update is observable.
+    const Geometry g(vec2i(33, 33), vec2f(2.0f / 33, 2.0f / 33), vec3i(1, 1, 1), 10000, 20000);
+    auto projection = session->allocateProjection({ 33, 33 });
+    auto volume = session->allocateVolume({ 1, 1, 1 });
+    session->upload(std::vector<float>(33 * 33, 1.0f), projection);
+    std::array value{ 0.25f };
+    session->upload(value, volume);
+    VulkanSiddonProjector(*session, g).adjointAdd(projection, volume, 0);
+    session->download(volume, value);
+    EXPECT_EQ(value[0], 33 * 33 + 0.25f);
+}
+
+TEST_F(VulkanOperators, SiddonRejectsInvalidInputsBeforeRecording) {
+    const Geometry g(vec2i(3, 2), vec2f(1, 1), vec3i(3, 2, 2), 100, 400);
+    auto invalid = g;
+    invalid.sod = 0;
+    EXPECT_THROW(VulkanSiddonProjector(*session, invalid), InvalidArgument);
+    invalid = g;
+    invalid.pixSize.y = std::numeric_limits<float>::infinity();
+    EXPECT_THROW(VulkanSiddonProjector(*session, invalid), InvalidArgument);
+    invalid = g;
+    invalid.volSize.z = -1;
+    EXPECT_THROW(VulkanSiddonProjector(*session, invalid), InvalidArgument);
+    const VulkanSiddonProjector projector(*session, g);
+    auto volume = session->allocateVolume({ 3, 2, 2 });
+    auto projection = session->allocateProjection({ 3, 2 });
+    auto wrong = session->allocateVolume({ 2, 3, 2 });
+    VulkanExecutionSession other;
+    auto foreign = other.allocateProjection({ 3, 2 });
+    EXPECT_THROW(projector.project(volume, foreign, 0), InvalidArgument);
+    EXPECT_THROW(projector.adjointAdd(foreign, volume, 0), InvalidArgument);
+    EXPECT_THROW(projector.project(volume, volume.slice(0), 0), InvalidArgument);
+    EXPECT_THROW(projector.adjointAdd(volume.slice(1), volume, 0), InvalidArgument);
+    EXPECT_THROW(projector.project(wrong, projection, 0), InvalidArgument);
+    EXPECT_THROW(projector.adjointAdd(wrong.slice(0), volume, 0), InvalidArgument);
+    EXPECT_THROW(projector.project(volume, projection, std::numeric_limits<float>::quiet_NaN()), InvalidArgument);
 }
 
 TEST_F(VulkanOperators, RejectsInvalidOperatorArgumentsBeforeWrites) {
