@@ -343,12 +343,12 @@ VulkanFdkMemory VulkanExecutionSession::estimateFdkMemory(const Geometry &geomet
     const auto input = state_->layout(shapes.detector, projections);
     const auto output = state_->layout({ x, y }, z, 0, true);
     const auto padded = state_->layout(shapes.padded, 1);
-    const auto response = state_->layout({ shapes.padded[0], 1 }, 1);
-    const auto complexBytes = detail::checkedProduct(2, padded.bytes);
-    state_->checkBufferSize(complexBytes);
-    // Weights, filtered projection, padded rows, two complex arrays, response and dummy.
+    const auto response = state_->layout({ shapes.padded[0] / 2 + 1, 1 }, 1);
+    const auto spectrum = detail::checkedProduct(2, response.bytes, shapes.padded[1]);
+    state_->checkBufferSize(spectrum);
+    // Weights, filtered projection, padded rows, packed FFT scratch, spectrum, response and dummy.
     const auto workspace =
-        sumBytes({ input.plane, input.plane, padded.bytes, complexBytes, complexBytes, response.bytes, sizeof(float) });
+        sumBytes({ input.plane, input.plane, padded.bytes, padded.bytes, spectrum, response.bytes, sizeof(float) });
     // Bound staging by one output block or one detector plane, whichever is
     // larger. The preloaded sinogram never needs a second full-size copy.
     const auto staging = std::max(input.stride, output.stride * output.depth);
@@ -491,7 +491,7 @@ struct VulkanProjectionFilter::Impl {
     SlangSpirvKernel multiply;
     SlangSpirvKernel resolve;
     VulkanComputeBuffer spectrum;
-    VulkanComputeBuffer inverse;
+    VulkanComputeBuffer workspace;
 
     Impl(VulkanExecutionSession &session, const Geometry &geometry, RampFilter filter)
         : state(session.state_)
@@ -499,22 +499,20 @@ struct VulkanProjectionFilter::Impl {
         , fft(state->device, state->directory, static_cast<int>(shapes.padded[0]), geometry.detSize.y)
         , multiply(state->device, state->directory, "applyFilterKernel")
         , resolve(state->device, state->directory, "resolveFilteredKernel")
-        , spectrum(state->buffer(detail::checkedProduct(shapes.padded[0], shapes.padded[1], 2, sizeof(float))))
-        , inverse(state->buffer(spectrum.size())) {
+        , spectrum(state->buffer(fft.spectrumBytes()))
+        , workspace(state->buffer(fft.workspaceBytes())) {
         const auto length = shapes.padded[0];
         const double pitch = geometry.pixSize.x * geometry.sod / geometry.sdd;
-        const auto half = makeRampResponse(length, pitch, filter);
-        std::vector<float> full(length);
-        for (std::size_t k = 0; k < length; ++k) {
-            full[k] = half[std::min(k, length - k)] / static_cast<float>(length);
+        auto coefficients = makeRampResponse(length, pitch, filter);
+        for (auto &value : coefficients) {
+            value /= static_cast<float>(length);
         }
-        auto response = session.allocateProjection({ length, 1 });
-        session.upload(full, response);
+        auto response = session.allocateProjection({ coefficients.size(), 1 });
+        session.upload(coefficients, response);
         multiply.setBuffer("spectrum", spectrum);
-        multiply.setBuffer("response", state->projection(response, { length, 1 }));
-        multiply.setUniform("nFreq", static_cast<int>(length));
+        multiply.setBuffer("response", state->projection(response, response.shape()));
+        multiply.setUniform("nFreq", static_cast<int>(coefficients.size()));
         multiply.setUniform("detHeight", geometry.detSize.y);
-        resolve.setBuffer("inverse", inverse);
         resolve.setUniform("length", static_cast<int>(length));
         resolve.setUniform("detWidth", geometry.detSize.x);
         resolve.setUniform("detHeight", geometry.detSize.y);
@@ -539,10 +537,10 @@ void VulkanProjectionFilter::apply(ProjectionView padded, ProjectionView filtere
     op.resolve.setBuffer("padded", input);
     op.resolve.setBuffer("filtered", output);
     auto &batch = op.state->batch();
-    op.fft.forward(batch, input, op.spectrum);
-    op.multiply.dispatch(batch, groups(op.shapes.padded));
-    op.fft.inverse(batch, op.spectrum, op.inverse);
-    op.resolve.dispatch(batch, groups(op.shapes.padded));
+    op.fft.r2c(batch, input, op.spectrum, op.workspace);
+    op.multiply.dispatch(batch, groups({ op.shapes.padded[0] / 2 + 1, op.shapes.padded[1] }));
+    op.fft.c2r(batch, op.spectrum, input);
+    op.resolve.dispatch(batch, groups(op.shapes.detector));
 }
 
 struct VulkanFdkBackprojection::Impl {

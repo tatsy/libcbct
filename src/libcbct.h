@@ -22,6 +22,7 @@
 #include "Reconstruction/Feldkamp.h"
 #include "Reconstruction/VulkanOperators.h"
 #include "Utils/VulkanCompute.h"
+#include "Utils/VulkanFft.h"
 
 #include "Settings/SettingsImporterBase.h"
 #include "Settings/JsonSettingImporter.h"

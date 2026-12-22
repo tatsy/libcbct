@@ -94,7 +94,12 @@ protected:
         EXPECT_EQ(report.bufferAllocations, session->statistics().bufferAllocations - before.bufferAllocations);
         EXPECT_EQ(report.uploadBytes + report.readbackBytes,
                   session->statistics().transferBytes - before.transferBytes);
-        const auto coefficients = input.size<0>() * input.size<1>() + paddedFFTLength(input.size<0>());
+        const auto detector = input.size<0>() * input.size<1>();
+        const auto length = paddedFFTLength(input.size<0>());
+        const auto bins = length / 2 + 1;
+        const auto coefficients = detector + bins;
+        const auto fftFloats = (2 * length + 2 * bins) * input.size<1>();
+        EXPECT_EQ(plan.workspaceBytes, (2 * detector + fftFloats + bins + 1) * sizeof(float));
         EXPECT_EQ(report.uploadBytes, plan.sinogramBytes + coefficients * sizeof(float));
         EXPECT_EQ(report.readbackBytes, plan.volumeBytes);
         // Two coefficient uploads, one or more input uploads before recording
