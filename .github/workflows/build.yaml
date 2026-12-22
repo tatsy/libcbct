@@ -126,8 +126,11 @@ jobs:
 
       - name: Check Vulkan test coverage
         working-directory: ${{ runner.workspace }}/build
-        shell: ${{ matrix.os == 'windows-latest' && 'python' || 'python3 {0}' }}
+        shell: bash
         run: |
+          interpreter=python3
+          if [[ "$RUNNER_OS" == "Windows" ]]; then interpreter=python; fi
+          "$interpreter" - <<'PY'
           import os
           import xml.etree.ElementTree as ET
 
@@ -140,3 +143,4 @@ jobs:
               if os.environ["RUNNER_OS"] != "macOS":
                   raise SystemExit(summary + " Check the Lavapipe installation.")
               print("::warning::" + summary + " Verify Vulkan on a physical Mac before merging.")
+          PY
