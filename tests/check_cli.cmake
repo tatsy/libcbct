@@ -14,6 +14,10 @@ expect_failure("device index" --vulkan-device=-2)
 
 # A direct MoltenVK link bypasses the Vulkan loader's driver selection.
 if (NOT VULKAN_LIB MATCHES "MoltenVK")
+  # Elevated Windows runners can ignore driver path overrides. Filter out
+  # registered drivers as well, keeping the paths for older Vulkan loaders.
+  unset(ENV{VK_LOADER_DRIVERS_SELECT})
+  set(ENV{VK_LOADER_DRIVERS_DISABLE} "*")
   set(ENV{VK_DRIVER_FILES} "${CMAKE_CURRENT_BINARY_DIR}/__no_driver__.json")
   set(ENV{VK_ICD_FILENAMES} "$ENV{VK_DRIVER_FILES}")
   expect_failure("Vulkan 1.1 compute")
