@@ -109,18 +109,11 @@ protected:
 
 TEST_P(FeldkampVulkanTest, MatchesCpuForSpherePhantom) {
     const PhantomSetup setup;
-    compare(makeSphereSinogram(setup, { { 2.0, 1.0, 0.0, 6.0, 0.02 }, { 0.0, 0.0, 7.0, 3.0, 0.02 } }),
-            setup.geometry());
+    compare(makeSphereSinogram(setup, kFdkSpheres), setup.geometry());
 }
 
 TEST_P(FeldkampVulkanTest, MatchesCpuForPartialTilesAndRectangularDetector) {
-    VolumeF32 sinogram(17, 19, 7);
-    for (int p = 0; p < 7; ++p) {
-        for (int y = 0; y < 19; ++y) {
-            for (int x = 0; x < 17; ++x) sinogram(x, y, p) = 0.01f * (1 + (x + 3 * y + p) % 13);
-        }
-    }
-    compare(sinogram, Geometry(vec2i(17, 19), vec2f(0.8f, 1.1f), vec3i(17, 19, 5), 100.0f, 400.0f));
+    compare(rectangularFdkInput(), rectangularFdkGeometry());
 }
 
 INSTANTIATE_TEST_SUITE_P(Filters, FeldkampVulkanTest, ::testing::Values(RampFilter::RamLak, RampFilter::SheppLogan),

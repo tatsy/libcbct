@@ -1,4 +1,60 @@
-# Utility regression tests
+# Regression tests
+
+## Independent reference and Vulkan operators
+
+`cbct_reference_tests` uses the test-only FP64 spatial convolution and
+backprojection in [FdkReference.h](FdkReference.h). It runs without linking
+the product library. [M1 measurements](../docs/benchmarks/vulkan-fdk-baseline.md)
+include the fixed inputs, end-to-end errors and the opt-in benchmark command.
+
+With a Release Vulkan test build, run the operator tests separately from
+the legacy reconstruction. Check the GoogleTest summary for device skips.
+
+```sh
+cmake --build build/vulkan --config Release --target cbct_reference_tests cbct_tests --parallel
+build/vulkan/bin/cbct_reference_tests
+build/vulkan/bin/cbct_tests --gtest_filter='VulkanOperators.*' --gtest_output=json:vulkan-operators.json
+```
+
+[test_vulkan_operators.cpp](test_vulkan_operators.cpp) forces small block depths
+to exercise the same descriptor array as the single-block path. Tests check
+all 16 slots, an incomplete last block, rejection of a 17th volume block,
+unaligned logical planes, multiple descriptor pools and resource retention.
+Sinograms can exceed 16 blocks because each dispatch binds only its input plane.
+
+Maximum absolute errors for the 17 × 19 detector on the M1 machine are
+recorded in the JSON test properties. Thresholds follow the CPU weighting
+and filter tests and the FDK precision target. All values must be finite.
+
+| Output | Independent comparison | Required error | Observed maximum |
+|---|---|---:|---:|
+| Weighted pixels | Pixel-center cosine | < 2e-7 | 1.70517e-8 |
+| Ram-Lak full inverse | Direct DFT | < 1e-6 | 4.52911e-8 |
+| Ram-Lak crop | Spatial convolution | < 1e-6 | 5.02228e-8 |
+| Shepp-Logan full inverse | Direct DFT | < 1e-6 | 4.10107e-8 |
+| Shepp-Logan crop | Spatial convolution | < 1e-6 | 4.47559e-8 |
+| Two weighted backprojections into a nonzero volume | FP64 backprojection | < 1e-6 | 5.47797e-8 |
+
+Transfers must preserve every bit. Padding must be zero after weighting.
+The crop must equal the corresponding inverse values exactly. The backprojection
+test compares every output voxel for depths 5, 2 and 1 on the same device.
+
+The same suite runs the complete Vulkan recipe on the fixed inputs and
+checks transfer, allocation and host wait counts inside the projection loop.
+It also tests a zero sinogram, new data and a changed geometry on one session.
+For timing and opt-in capacity checks, use the [M4/M5 results and macOS instructions](../docs/benchmarks/vulkan-fdk-operators.md).
+
+```sh
+cmake --build build/vulkan --config Release --target cbct_fdk_gpu_benchmark --parallel
+build/vulkan/bin/cbct_fdk_gpu_benchmark --device
+build/vulkan/bin/cbct_fdk_gpu_benchmark --estimate
+build/vulkan/bin/cbct_fdk_gpu_benchmark >progress.log 2>times.csv
+```
+
+Only run `cbct_fdk_gpu_benchmark --large` when the estimates fit with room
+for the host result and driver. It checks all output values for finiteness
+and compares the middle two rows of every slice to the independent reference.
+The two volumes are reconstructed sequentially. No large test runs in CTest.
 
 ## FDK operator migration baseline
 
@@ -42,8 +98,7 @@ round trips (including SIMD tails), spectral multiplication, cropping,
 shape/alias/context validation before writes, owned-view lifetimes, borrowed input
 updates, and reuse of session buffers. `test_fdk.cpp` compares both filters on the
 established sphere phantom and checks physical attenuation as well as maximum
-absolute error below `1e-6`. GPU/mixed-backend execution and forward/adjoint
-inner-product tests remain separate stages of the migration.
+absolute error below `1e-6`.
 
 ```sh
 ctest --test-dir build/cpu -C Release -R 'CpuExecution|CpuWeightAndPad|CpuRealFft|CpuSpectralMultiply|CpuCrop|CpuProjectionFilterTest|CpuFdkBackprojection|FeldkampInput|OperatorRecipe' --output-on-failure

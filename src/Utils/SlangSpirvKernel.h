@@ -24,6 +24,7 @@ public:
     SlangSpirvKernel &operator=(const SlangSpirvKernel &) = delete;
 
     void setBuffer(std::string_view name, const VulkanComputeBuffer &buffer);
+    void setBufferArray(std::string_view name, std::span<const VulkanComputeBuffer> buffers);
     void setUniformBytes(std::string_view name, std::span<const std::byte> data);
     template <typename T>
     void setUniform(std::string_view name, const T &value) {

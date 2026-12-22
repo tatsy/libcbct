@@ -19,6 +19,9 @@
 namespace libcbct {
 
 class CpuExecutionSession;
+namespace detail {
+struct VulkanExecutionState;
+}
 
 template <typename T, std::size_t Rank>
 concept TensorConcept =
@@ -29,8 +32,7 @@ concept TensorConcept =
  * @brief Contiguous x-fastest tensors. Rank 2 is [x,y]; rank 3 is [x,y,z/view].
  * @details Owned views retain storage. Borrowed views require the caller to keep the
  * original allocation alive and stable. Const views prohibit writes, not aliases.
- * Host access is explicit; future device adapters must not expose native handles
- * through the operator contracts. Only CPU storage is implemented in this phase.
+ * Offsets are logical. Device adapters map them to physical buffer ranges.
  */
 template <typename T, std::size_t Rank>
     requires(TensorConcept<T, Rank>)
@@ -161,6 +163,7 @@ private:
     friend class CpuExecutionSession;
     friend class CudaExecutionSession;
     friend class CudaBufferAccess;
+    friend struct detail::VulkanExecutionState;
 };
 
 using ProjectionView = TensorView<float, 2>;

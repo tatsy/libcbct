@@ -27,6 +27,16 @@ struct VulkanDeviceInfo {
     bool shaderInt64;
     bool bufferFloat32AtomicAdd;
     std::uint64_t maxStorageBufferBytes;
+    bool storageBufferArrayDynamicIndexing;
+    std::uint32_t maxStorageDescriptors;
+    std::uint64_t maxAllocationBytes;
+    std::uint64_t storageOffsetAlignment;
+    std::uint32_t apiVersion;
+    std::uint32_t driverVersion;
+    std::uint64_t deviceLocalHeapBytes;
+    std::array<std::uint32_t, 3> maxWorkGroupCount;
+    std::array<std::uint32_t, 3> maxWorkGroupSize;
+    std::uint32_t maxWorkGroupInvocations;
 };
 
 namespace detail {
@@ -42,6 +52,8 @@ enum class VulkanBufferMemory { Device, Upload, Readback };
 class LIBCBCT_API VulkanComputeBuffer {
 public:
     std::size_t size() const;
+    // A descriptor-aligned range retaining the original allocation.
+    VulkanComputeBuffer range(std::size_t offset, std::size_t bytes) const;
     bool operator==(const VulkanComputeBuffer &) const = default;
     // Mapped staging buffers only. Complete submitted work before host access.
     void write(std::span<const std::byte> data, std::size_t offset = 0) const;
@@ -52,6 +64,8 @@ private:
     friend class VulkanComputeBatch;
     explicit VulkanComputeBuffer(std::shared_ptr<detail::VulkanBufferState> state);
     std::shared_ptr<detail::VulkanBufferState> state_;
+    std::size_t offset_ = 0;
+    std::size_t size_ = 0;
 };
 
 class LIBCBCT_API VulkanComputeKernel {
@@ -76,7 +90,7 @@ public:
     void copy(const VulkanComputeBuffer &source, const VulkanComputeBuffer &destination, std::size_t bytes,
               std::size_t sourceOffset = 0, std::size_t destinationOffset = 0);
     void fill(const VulkanComputeBuffer &buffer, std::uint32_t value = 0);
-    // Bind storage buffers consecutively at set 0, bindings 0..N-1.
+    // Flatten set 0 in binding order, with array elements adjacent.
     void dispatch(const VulkanComputeKernel &kernel, std::span<const VulkanComputeBuffer> buffers,
                   std::span<const std::byte> pushConstants, std::array<std::uint32_t, 3> groups);
     void submitAndWait();
@@ -93,10 +107,16 @@ public:
     explicit VulkanComputeContext(int deviceIndex = -1);
     static std::vector<VulkanDeviceInfo> availableDevices();
     const VulkanDeviceInfo &deviceInfo() const;
+    // Live allocations, including alignment, excluding unused space in VMA blocks.
+    std::uint64_t allocationBytes() const;
     VulkanComputeBuffer createBuffer(std::size_t bytes, VulkanBufferMemory memory = VulkanBufferMemory::Device) const;
     // This foundation accepts SPIR-V 1.3 (Vulkan 1.1) or earlier. The caller
     // supplies the descriptor/push-constant layout matching that compilation.
     VulkanComputeKernel createKernel(const std::filesystem::path &spirv, std::uint32_t storageBindings,
+                                     std::uint32_t pushConstantBytes,
+                                     std::array<std::uint32_t, 3> localSize = { 16, 16, 1 },
+                                     const std::string &entryPoint = "main") const;
+    VulkanComputeKernel createKernel(const std::filesystem::path &spirv, std::span<const std::uint32_t> counts,
                                      std::uint32_t pushConstantBytes,
                                      std::array<std::uint32_t, 3> localSize = { 16, 16, 1 },
                                      const std::string &entryPoint = "main") const;

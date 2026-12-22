@@ -40,6 +40,14 @@ inline std::size_t validateFdkGeometry(const Geometry &geometry) {
     return padded;
 }
 
+inline void validateFdkSinogram(const VolumeF32 &sinogram, const Geometry &geometry) {
+    if (sinogram.size<0>() != static_cast<std::size_t>(geometry.detSize.x)
+        || sinogram.size<1>() != static_cast<std::size_t>(geometry.detSize.y) || !sinogram.size<2>()
+        || sinogram.size<2>() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw InvalidArgument("FDK sinogram must match detector geometry and contain a supported positive view count");
+    }
+}
+
 inline void validateRampFilter(RampFilter filter) {
     if (filter != RampFilter::RamLak && filter != RampFilter::SheppLogan)
         throw InvalidArgument("Unknown FDK ramp filter");

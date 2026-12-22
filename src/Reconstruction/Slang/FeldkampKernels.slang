@@ -27,7 +27,13 @@ struct FilterParameters {
 
 struct BackProjectionParameters {
     StructuredBuffer<float> filtered;
+#if defined(LIBCBCT_VOLUME_BLOCKS)
+    RWStructuredBuffer<float> volume[LIBCBCT_VOLUME_BLOCKS];
+    uint blockDepth;
+    uint sliceStride;
+#else
     RWStructuredBuffer<float> volume;
+#endif
     int detWidth;
     int detHeight;
     FdkGeometry geometry;
@@ -104,7 +110,11 @@ void applyFilterKernel(uint3 threadID : SV_DispatchThreadID, uniform FilterParam
 
 [shader("compute")]
 [numthreads(16, 16, 1)]
+#if defined(LIBCBCT_VOLUME_BLOCKS)
+void backProjectionBlocksKernel(uint3 threadID : SV_DispatchThreadID, uniform BackProjectionParameters params) {
+#else
 void backProjectionKernel(uint3 threadID : SV_DispatchThreadID, uniform BackProjectionParameters params) {
+#endif
     int3 voxel = int3(threadID);
     if (voxel.x >= params.geometry.volSize.x || voxel.y >= params.geometry.volSize.y ||
         voxel.z >= params.geometry.volSize.z) {
@@ -114,6 +124,14 @@ void backProjectionKernel(uint3 threadID : SV_DispatchThreadID, uniform BackProj
     if (uvw.x >= 0.0f && uvw.y >= 0.0f && uvw.x < params.detWidth && uvw.y < params.detHeight) {
         float value = bilinearSample(params.filtered, params.detWidth, params.detHeight,
                                      uvw.x - 0.5f, uvw.y - 0.5f);
+#if defined(LIBCBCT_VOLUME_BLOCKS)
+        // Z is uniform across the 16 x 16 x 1 workgroup. Only the memory
+        // address is block-local, projection geometry uses the global voxel.
+        uint block = threadID.z / params.blockDepth;
+        uint index = (threadID.z % params.blockDepth) * params.sliceStride
+                   + threadID.y * uint(params.geometry.volSize.x) + threadID.x;
+        params.volume[block][index] += value * uvw.z * params.scale;
+#else
         // Vulkan storage-buffer ranges are checked by the host before dispatch.
 #if defined(LIBCBCT_VULKAN_32BIT_INDEXING)
         uint index = (uint(voxel.z) * uint(params.geometry.volSize.y) + uint(voxel.y)) *
@@ -124,5 +142,6 @@ void backProjectionKernel(uint3 threadID : SV_DispatchThreadID, uniform BackProj
                          uint64_t(params.geometry.volSize.x) + uint64_t(voxel.x);
 #endif
         params.volume[index] += value * uvw.z * params.scale;
+#endif
     }
 }

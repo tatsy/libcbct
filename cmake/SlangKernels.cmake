@@ -46,17 +46,26 @@ add_custom_target(cbct_slang_kernels ALL DEPENDS ${libcbct_slang_outputs}
 add_custom_target(cbct_slang_ptx DEPENDS ${libcbct_slang_ptx_outputs})
 
 if (LIBCBCT_WITH_VULKAN)
+  # Shared with VulkanOperators.cpp so host and shader agree on the array capacity.
+  set(LIBCBCT_VULKAN_VOLUME_BLOCKS 16)
   set(libcbct_slang_vulkan_outputs)
-  foreach(entry fftPrepareRealKernel fftPrepareComplexKernel fftStageKernel cropFilteredKernel)
+  foreach(entry fftPrepareRealKernel fftPrepareComplexKernel fftStageKernel cropFilteredKernel
+                resolveFilteredKernel backProjectionBlocksKernel)
+    set(kernel_source "${PROJECT_SOURCE_DIR}/src/Reconstruction/Slang/FftKernels.slang")
+    set(kernel_options)
+    if (entry STREQUAL "backProjectionBlocksKernel")
+      set(kernel_source "${LIBCBCT_SLANG_KERNEL_SOURCE}")
+      set(kernel_options -D LIBCBCT_VOLUME_BLOCKS=${LIBCBCT_VULKAN_VOLUME_BLOCKS})
+    endif()
     set(output "${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}/${entry}.spv")
     set(reflection "${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}/${entry}.spirv.json")
     add_custom_command(
       OUTPUT "${output}" "${reflection}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}"
-      COMMAND $<TARGET_FILE:slangc> "${PROJECT_SOURCE_DIR}/src/Reconstruction/Slang/FftKernels.slang"
-              -entry ${entry} -target spirv -profile spirv_1_3 -floating-point-mode precise
+      COMMAND $<TARGET_FILE:slangc> "${kernel_source}"
+              -entry ${entry} -target spirv -profile spirv_1_3 -floating-point-mode precise ${kernel_options}
               -o "${output}" -reflection-json "${reflection}"
-      DEPENDS slangc "${PROJECT_SOURCE_DIR}/src/Reconstruction/Slang/FftKernels.slang"
+      DEPENDS slangc "${kernel_source}"
       COMMENT "Compiling ${entry} to SPIR-V"
       VERBATIM
     )

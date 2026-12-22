@@ -1,5 +1,12 @@
 include(GoogleTest)
 
+# This target must run without the production library, a loader, or generated kernels.
+add_executable(cbct_reference_tests test_fdk_reference.cpp)
+target_include_directories(cbct_reference_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(cbct_reference_tests PRIVATE LIBCBCT_STATIC)
+target_link_libraries(cbct_reference_tests PRIVATE GTest::gtest_main)
+gtest_discover_tests(cbct_reference_tests DISCOVERY_MODE PRE_TEST)
+
 # Exercise header-only diagnostics with assertions enabled even in Release.
 add_executable(cbct_logging_tests test_logging.cpp)
 target_include_directories(cbct_logging_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -78,6 +85,11 @@ endif()
 gtest_discover_tests(cbct_tests DISCOVERY_MODE PRE_TEST)
 
 if (LIBCBCT_WITH_VULKAN)
+  add_executable(cbct_fdk_gpu_benchmark EXCLUDE_FROM_ALL benchmark_fdk_gpu.cpp)
+  target_link_libraries(cbct_fdk_gpu_benchmark PRIVATE ${LIBCBCT})
+  target_compile_definitions(cbct_fdk_gpu_benchmark PRIVATE
+    LIBCBCT_SLANG_KERNEL_DIR="${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}")
+
   add_dependencies(cbct_tests ${LIBCBCT_EXE})
   # ICD overrides require the Vulkan loader; direct MoltenVK links do not use it.
   if (NOT Vulkan_LIBRARY MATCHES "MoltenVK")
@@ -88,7 +100,7 @@ if (LIBCBCT_WITH_VULKAN)
   add_executable(cbct_vulkan_tests test_vulkan.cpp test_vulkan_compute.cpp)
   target_link_libraries(cbct_vulkan_tests PRIVATE ${LIBCBCT} cbct_vma GTest::gtest_main)
   gtest_discover_tests(cbct_vulkan_tests DISCOVERY_MODE PRE_TEST)
-  target_sources(cbct_tests PRIVATE test_fdk_vulkan.cpp)
+  target_sources(cbct_tests PRIVATE test_fdk_vulkan.cpp test_vulkan_operators.cpp)
   target_compile_definitions(cbct_tests PRIVATE
     LIBCBCT_SLANG_KERNEL_DIR="${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}")
 endif()

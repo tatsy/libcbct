@@ -64,15 +64,19 @@ if (LIBCBCT_WITH_CUDA)
 endif()
 
 if (LIBCBCT_WITH_VULKAN)
+  set_source_files_properties(Reconstruction/VulkanOperators.cpp PROPERTIES
+    COMPILE_DEFINITIONS "LIBCBCT_VOLUME_BLOCKS=${LIBCBCT_VULKAN_VOLUME_BLOCKS}")
   list(APPEND LIBCBCT_HEADERS
     Utils/VulkanCompute.h
     Utils/SlangSpirvKernel.h
     Utils/VulkanFft.h
+    Reconstruction/VulkanOperators.h
     Reconstruction/FeldkampVulkan.h)
   list(APPEND LIBCBCT_SOURCES
     Utils/VulkanCompute.cpp
     Utils/SlangSpirvKernel.cpp
     Utils/VulkanFft.cpp
+    Reconstruction/VulkanOperators.cpp
     Reconstruction/FeldkampVulkan.cpp)
 
   # Compile VMA in one translation unit, reusable by the library and Vulkan tests.

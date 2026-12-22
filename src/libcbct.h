@@ -29,6 +29,7 @@
 
 #if defined(LIBCBCT_WITH_VULKAN)
 #include "Reconstruction/FeldkampVulkan.h"
+#include "Reconstruction/VulkanOperators.h"
 #endif
 
 #include "Settings/SettingsImporterBase.h"

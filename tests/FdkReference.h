@@ -40,12 +40,20 @@ inline std::vector<double> filteredProjection(const VolumeF32 &sinogram, const G
                                               int projection, RampFilter filter) {
     const int width = geometry.detSize.x, height = geometry.detSize.y;
     const double pitch = static_cast<double>(geometry.pixSize.x) * geometry.sod / geometry.sdd;
+    // Hoist the spatial kernel and per-pixel weights out of the convolution.
+    // This keeps the full sphere fixture practical without using an FFT.
+    std::vector<double> kernel(2 * width - 1), weighted(width);
+    for (int d = 1 - width; d < width; ++d) {
+        kernel[d + width - 1] = rampKernel(d, pitch, filter);
+    }
     std::vector<double> output(width * height, 0.0);
     for (int y = 0; y < height; ++y) {
+        for (int j = 0; j < width; ++j) {
+            weighted[j] = sinogram(j, y, projection) * cosineWeight(geometry, j, y);
+        }
         for (int x = 0; x < width; ++x) {
             for (int j = 0; j < width; ++j) {
-                output[y * width + x] += sinogram(j, y, projection) * cosineWeight(geometry, j, y)
-                                         * rampKernel(x - j, pitch, filter);
+                output[y * width + x] += weighted[j] * kernel[x - j + width - 1];
             }
         }
     }

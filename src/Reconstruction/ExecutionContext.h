@@ -15,6 +15,7 @@ enum class BufferScalar { Float32, Complex64 };
 
 class CpuExecutionSession;
 class CudaExecutionSession;
+class VulkanExecutionSession;
 
 namespace detail {
 
@@ -41,6 +42,7 @@ private:
 
     friend class CpuExecutionSession;
     friend class CudaExecutionSession;
+    friend class VulkanExecutionSession;
 };
 
 }  // namespace libcbct

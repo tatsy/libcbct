@@ -58,8 +58,26 @@ inline VolumeF32 makeSphereSinogram(const PhantomSetup &s, const std::vector<Sph
     return sino;
 }
 
+// Fixed inputs shared by the standalone reference, GPU tests and benchmark.
+inline const std::vector<Sphere> kFdkSpheres = { { 2, 1, 0, 6, 0.02 }, { 0, 0, 7, 3, 0.02 } };
+
+inline Geometry rectangularFdkGeometry() {
+    return Geometry(vec2i(17, 19), vec2f(0.8f, 1.1f), vec3i(17, 19, 5), 100.0f, 400.0f);
+}
+
+inline VolumeF32 rectangularFdkInput() {
+    VolumeF32 sinogram(17, 19, 7);
+    for (int p = 0; p < 7; ++p) {
+        for (int y = 0; y < 19; ++y) {
+            for (int x = 0; x < 17; ++x) sinogram(x, y, p) = 0.01f * (1 + (x + 3 * y + p) % 13);
+        }
+    }
+    return sinogram;
+}
+
 // Mean value inside a sphere shrunk by `shrink`, to avoid partial-volume voxels at the boundary
-inline double meanInsideSphere(const VolumeF32 &vol, const PhantomSetup &s, const Sphere &sp, double shrink = 0.6) {
+template <typename T>
+inline double meanInsideSphere(const Volume<T> &vol, const PhantomSetup &s, const Sphere &sp, double shrink = 0.6) {
     const double vs = s.voxelSize();
     const double r2 = (shrink * sp.radius) * (shrink * sp.radius);
     double sum = 0.0;
