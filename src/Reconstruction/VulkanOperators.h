@@ -35,10 +35,10 @@ struct VulkanFdkStatistics {
     std::size_t hostWaits;
     std::size_t loopBufferAllocations;
     std::size_t loopTransferBytes;
-    std::size_t loopHostWaits;
+    std::size_t loopHostWaits;  // One fence wait per projection batch, including the final batch.
 };
 
-// One device and one ordered batch per session. Upload and download are synchronous
+// One device and one ordered queue per session. Upload and download are synchronous
 // boundaries. Operators only record work. Serialize calls using the same session.
 class LIBCBCT_API VulkanExecutionSession {
 public:

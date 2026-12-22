@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/ProgressBar.h"
 #include "Utils/SlangSpirvKernel.h"
 #include "Utils/VulkanFft.h"
 #include "detail/FdkRecipe.h"
@@ -20,6 +21,7 @@ namespace {
 
 constexpr std::size_t kVolumeBlocks = LIBCBCT_VOLUME_BLOCKS;
 constexpr std::size_t kBlockBytes = std::size_t{ 1 } << 30;
+constexpr std::size_t kViewsPerBatch = 16;
 
 std::size_t sumBytes(std::initializer_list<std::size_t> sizes) {
     std::size_t total = 0;
@@ -396,7 +398,29 @@ VolumeF32 VulkanExecutionSession::reconstructFdk(const VolumeF32 &sinogram, cons
         zero(volume);
         const auto start = statistics();
         const auto startWaits = state_->hostWaits;
-        detail::executeFdk(projections, padded, filtered, volume, weight, projectionFilter, backprojection);
+        const auto views = sinogram.size<2>();
+        ProgressBar progress(static_cast<int>(views));
+        progress.setDescription("RECON: ");
+        std::optional<VulkanComputeBatch> previous;
+        const auto completePrevious = [&] {
+            if (previous) {
+                previous->wait();
+                ++state_->hostWaits;
+                previous.reset();
+                // ProgressBar clamps the last increment to the remaining views.
+                progress.step(static_cast<int>(kViewsPerBatch));
+            }
+        };
+        for (std::size_t first = 0; first < views; first += kViewsPerBatch) {
+            detail::executeFdk(projections, first, std::min(first + kViewsPerBatch, views), padded, filtered,
+                               volume, weight, projectionFilter, backprojection);
+            // Submit before waiting so the queue can start the next batch immediately.
+            // The same-queue barriers order all accesses to the shared workspace and volume.
+            state_->pending->submit();
+            completePrevious();
+            previous = std::exchange(state_->pending, std::nullopt);
+        }
+        completePrevious();
         const auto end = statistics();
         const auto endWaits = state_->hostWaits;
         state_->transfer(volume, output.elements(), &staging);

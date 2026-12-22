@@ -92,25 +92,33 @@ NVIDIA 実機で `shaderStorageBufferArrayDynamicIndexing` は有効。Storage B
 
 ## macOS
 
-### ビルド
+The tables above describe the M4 and M5 builds. The current recipe submits
+up to 16 views at a time and waits once per batch. Use the checks below for
+new runs.
 
-リポジトリのルートで実行する。[既存の macOS プリセット](../../CMakePresets.json)は Ninja を使用する。Vulkan SDK、Slang、使用する ICD のマニフェストを用意する。KosmicKrisp と MoltenVK を切り替えるときは `Vulkan_LIBRARY` が Vulkan ローダーを指していることを確認する。MoltenVK に直接リンクしたビルドでは ICD を切り替えられない。
+### Build
+
+Run these commands from the repository root with Ninja, the Vulkan SDK and
+Slang installed. To switch between KosmicKrisp and MoltenVK, link against the
+Vulkan loader. Linking directly to MoltenVK prevents ICD selection at runtime.
 
 ```sh
-cmake --preset macos-vulkan-release
-cmake --build --preset macos-vulkan-release
-cmake --build --preset macos-vulkan-release --target cbct_fdk_gpu_benchmark
-grep '^Vulkan_LIBRARY:' build/macos-vulkan-release/CMakeCache.txt
+cmake --preset macos-release
+cmake --build --preset macos-release
+cmake --build --preset macos-release --target cbct_fdk_gpu_benchmark
+grep '^Vulkan_LIBRARY:' build/macos-release/CMakeCache.txt
 ```
 
-### ドライバーごとの検証
+### Verify each driver
 
-以下の関数をターミナルに貼り付ける。第 1 引数に記録用の名前、第 2 引数に実際の ICD マニフェストの絶対パスを指定する。結果はビルド先の `m5-名前` ディレクトリに保存される。初回は大容量テストを実行しない。
+Run the function below with a label and the absolute path to the driver's ICD
+manifest. It saves the environment, device limits, tests and measurements in
+`build/macos-release/check-<label>`. Run the large volume test separately.
 
 ```sh
 check_libcbct_vulkan() (
-    build=build/macos-vulkan-release
-    out="$build/m5-$1"
+    build=build/macos-release
+    out="$build/check-$1"
     bench="$build/bin/cbct_fdk_gpu_benchmark"
     test -f "$2" || { echo "Missing ICD manifest: $2"; exit 2; }
     mkdir -p "$out" || exit 1
@@ -160,21 +168,25 @@ check_libcbct_vulkan kosmickrisp /absolute/path/to/kosmickrisp-icd.json
 check_libcbct_vulkan moltenvk /absolute/path/to/moltenvk-icd.json
 ```
 
-- `environment.log` と `device.log` で実際のドライバー、GPU、機能、各上限を確認する。セッションには Storage Buffer 配列の動的インデックス、17 個以上の Storage Buffer descriptor、16×16×1 のワークグループが必要。シェーダーの int64 と FP32 atomic add は不要。
-- `ctest.xml` と `operators.json` で成功、スキップ、失敗を区別する。GoogleTest は全件スキップでも終了コード 0 を返し得る。ベンチマークの終了コードは成功が 0、デバイスや機能が利用できない場合は 77、検証・実行エラーは 1。未実行の計測は合格に数えない。
-- `times.csv` の `VulkanRecipe` と `VulkanRecipeSameDevice` で 4 ケースずつの誤差が `1e-6` 未満、末尾の 3 列が 0 であることを確認する。ドライバーのログが標準エラーに出る場合は CSV の行と区別する。
-- `--estimate` はデータバッファを確保しない。端末のヒープや descriptor の制限で大容量だけが実行できない場合は、通常の再構成結果と分けて記録する。
+- Check the GPU, driver and device limits in `environment.log` and `device.log`. FDK requires dynamic indexing of storage buffer arrays, at least 17 storage buffer descriptors per compute stage and set, and 16 × 16 × 1 workgroups.
+- Check `ctest.xml` and `operators.json` for skipped tests as well as failures. A successful GoogleTest exit can include skipped cases. The benchmark exits with 0 on success, 77 for an unavailable device or feature, and 1 for a validation or execution failure.
+- In `times.csv`, check all four fixtures for both `VulkanRecipe` and `VulkanRecipeSameDevice`. Require `max_abs_error < 1e-6`, zero `loop_transfer_bytes` and zero `loop_buffers`. Expect 12 `loop_host_waits` for 180 views and 1 for 7 views.
+- The `--estimate` mode checks capacity without allocating the data buffers. Record capacity limits separately from the small reconstruction results.
 
-### 大容量テスト（任意）
+### Optional large volume test
 
-`estimate.log` の `peakBufferBytes` に `hostInput` と `hostOutput` を加え、OS とドライバー用の余裕も見込む。ユニファイドメモリ機でブロックが 1 GiB の場合、テスト中は合計約 9 GiB に加えてこの余裕が必要になる。十分な空き容量がある場合に限り、同じマニフェストを指定して実行する。
+Before running, add `peakBufferBytes`, `hostInput` and `hostOutput` from
+`estimate.log`. Allow extra space for the OS and driver. With 1 GiB blocks
+on a unified memory system, the test needs about 9 GiB plus that margin.
 
 ```sh
-build=build/macos-vulkan-release
+build=build/macos-release
 VK_DRIVER_FILES=/absolute/path/to/kosmickrisp-icd.json \
-    "$build/bin/cbct_fdk_gpu_benchmark" --large >"$build/m5-kosmickrisp/large.log" 2>&1
-echo "large=$?" >>"$build/m5-kosmickrisp/status.log"
-cat "$build/m5-kosmickrisp/large.log"
+    "$build/bin/cbct_fdk_gpu_benchmark" --large >"$build/check-kosmickrisp/large.log" 2>&1
+echo "large=$?" >>"$build/check-kosmickrisp/status.log"
+cat "$build/check-kosmickrisp/large.log"
 ```
 
-MoltenVK も試す場合はパスと結果の保存先を両方変更する。各サイズに `PASS` があり、境界の値、比較点数、最大絶対誤差を記録できた場合のみ、そのサイズを実測済みとする。
+For MoltenVK, change both the manifest path and the output directory.
+Check for a `PASS` line at each depth (1024 and 1025) and record the boundary
+values, number of comparisons and maximum absolute error.

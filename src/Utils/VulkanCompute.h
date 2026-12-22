@@ -95,6 +95,10 @@ public:
 
 private:
     friend class VulkanComputeContext;
+    friend class VulkanExecutionSession;
+    // The FDK session can overlap two batches. The public API stays synchronous.
+    void submit();
+    void wait();
     explicit VulkanComputeBatch(std::unique_ptr<detail::VulkanBatchState> state);
     std::unique_ptr<detail::VulkanBatchState> state_;
 };

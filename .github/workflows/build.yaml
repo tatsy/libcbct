@@ -48,7 +48,7 @@ jobs:
         uses: jakoch/install-vulkan-sdk-action@a1ad645e5ad5074820eecac037d488aa236da65c # v1.8.2
         with:
           install_runtime: ${{ runner.os == 'Windows' }}
-          install_lavapipe: ${{ runner.os == 'Linux' }}
+          install_lavapipe: ${{ runner.os == 'Linux' || runner.os == 'Windows' }}
           cache: true
 
       - name: Install GCC (macOS)
@@ -116,12 +116,27 @@ jobs:
           --parallel 2
 
       - name: Unit tests
+        working-directory: ${{ runner.workspace }}/build
         run: >-
-          ctest --test-dir "${{ runner.workspace }}/build"
+          ctest
           -C Release
           --output-on-failure
+          --output-junit results.xml
           --no-tests=error
 
-      - name: Require a working Vulkan reconstruction on Linux
-        if: runner.os == 'Linux'
-        run: '"${{ runner.workspace }}/build/bin/cbct_public_headers_test"'
+      - name: Check Vulkan test coverage
+        working-directory: ${{ runner.workspace }}/build
+        shell: ${{ runner.os == 'Windows' && 'python' || 'python3 {0}' }}
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+
+          suite = ET.parse("results.xml").getroot()
+          skipped = int(suite.attrib["skipped"])
+          summary = f'{skipped} of {suite.attrib["tests"]} tests skipped on {os.environ["RUNNER_OS"]}.'
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              print(summary, file=output)
+          if skipped:
+              if os.environ["RUNNER_OS"] != "macOS":
+                  raise SystemExit(summary + " Check the Lavapipe installation.")
+              print("::warning::" + summary + " Verify Vulkan on a physical Mac before merging.")

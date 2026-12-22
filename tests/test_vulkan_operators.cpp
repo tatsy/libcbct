@@ -88,7 +88,7 @@ protected:
         EXPECT_LT(error, 1e-6);
         EXPECT_EQ(report.loopTransferBytes, 0u);
         EXPECT_EQ(report.loopBufferAllocations, 0u);
-        EXPECT_EQ(report.loopHostWaits, 0u);
+        EXPECT_EQ(report.loopHostWaits, (input.size<2>() + 15) / 16);
         EXPECT_EQ(report.memory.peakBufferBytes, plan.peakBufferBytes);
         EXPECT_GE(report.peakAllocationBytes, plan.peakBufferBytes);
         EXPECT_EQ(report.bufferAllocations, session->statistics().bufferAllocations - before.bufferAllocations);
@@ -102,7 +102,7 @@ protected:
         const auto stride = plan.sinogramBytes / input.size<2>();
         EXPECT_EQ(plan.stagingBytes, std::max(stride, plan.volumeBytes));
         const auto viewsPerUpload = plan.stagingBytes / stride;
-        EXPECT_EQ(report.hostWaits, 3u + (input.size<2>() + viewsPerUpload - 1) / viewsPerUpload);
+        EXPECT_EQ(report.hostWaits, report.loopHostWaits + 3u + (input.size<2>() + viewsPerUpload - 1) / viewsPerUpload);
         EXPECT_EQ(report.bufferAllocations, 12u);
     }
 };
@@ -112,6 +112,32 @@ TEST_F(VulkanOperators, FdkRecipeMatchesEverySphereVoxelForBothFilters) {
     const auto input = testing_utils::makeSphereSinogram(setup, testing_utils::kFdkSpheres);
     checkRecipe(input, setup.geometry(), RampFilter::RamLak, "sphere_ramlak");
     checkRecipe(input, setup.geometry(), RampFilter::SheppLogan, "sphere_shepp");
+}
+
+TEST_F(VulkanOperators, FdkReportsCompletedBatchesAndPreservesGlobalProjectionAngles) {
+    const Geometry geometry(vec2i(8, 8), vec2f(1, 1), vec3i(8, 8, 8), 100, 400);
+    for (const int views : { 16, 17, 32, 33 }) {
+        SCOPED_TRACE(views);
+        VolumeF32 input(8, 8, views);
+        for (int i = 0; i < views; ++i) {
+            input(i % 8, 3, i) = 0.01f * (1 + i % 5);
+        }
+        VulkanFdkStatistics report{};
+        ::testing::internal::CaptureStdout();
+        const auto output = session->reconstructFdk(input, geometry, RampFilter::RamLak, &report);
+        const auto progress = ::testing::internal::GetCapturedStdout();
+        const auto expected = reference::reconstruct(input, geometry, RampFilter::RamLak);
+        EXPECT_LT(maximumError(output.elements(), expected.elements()), 1e-6);
+        EXPECT_EQ(report.loopTransferBytes, 0u);
+        EXPECT_EQ(report.loopBufferAllocations, 0u);
+        EXPECT_EQ(report.loopHostWaits, (views + 15) / 16);
+        EXPECT_EQ(std::count(progress.begin(), progress.end(), '%'), report.loopHostWaits);
+        std::size_t position = 0;
+        for (int i = 0; i < views; i += 16) {
+            position = progress.find(std::format("| {}/{} [", std::min(i + 16, views), views), position);
+            ASSERT_NE(position, std::string::npos) << progress;
+        }
+    }
 }
 
 TEST_F(VulkanOperators, FdkRecipeHandlesNewInputZeroProjectionsAndShapeChanges) {

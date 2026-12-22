@@ -83,4 +83,10 @@ M4 の精度基準を満たし、M5 の結果からサポート範囲と既知�
 - NVIDIA GeForce RTX 3080 Laptop GPU と Mesa Lavapipe で各 194 件合格。公開ヘッダを使用する最小アプリ、廃止した CLI 設定とドライバー未検出の診断を含む。`LIBCBCT_REFERENCE_ONLY=ON` の独立ビルドではドライバーなしで 6 件合格。
 - CLI で 17×19 の 16 ビット TIFF 7 枚を 17³ に再構成した。既定設定と Shepp-Logan・デバイス・SPIR-V ディレクトリの明示指定は同一の出力だった。Ram-Lak では異なる出力となり、各ファイルは 9,826 バイトだった。
 - [FDK レシピ](../src/Reconstruction/detail/FdkRecipe.h)で投影順を保ち、角度を `(-π, π]` に収めて倍精度で計算し、最後に単精度へ変換する。符号付き矩形入力の FP64 参照に対する最大絶対誤差は NVIDIA で Ram-Lak が 1.17002e-6 から 5.55035e-7、Shepp-Logan が 8.84117e-7 から 4.32259e-7 に改善した。合格基準は引き続き 1e-6 未満。
-- macOS と Windows の実機で各 194 件が合格し、実データの再構成も確認した。これはトラックバーの警告修正と FetchContent 移行前の結果。GitHub Actions の実行結果は未確認。
+- Physical macOS and Windows machines each passed all 194 tests and reconstructed real projection data before the preview and FetchContent changes. [CI for `5868c71`](https://github.com/tatsy/libcbct/actions/runs/50966300319) passed, but each macOS job and the Windows job skipped 38 Vulkan tests.
+
+### PR #1 verification
+
+- The projection loop now submits up to 16 views per batch, with at most two batches in flight. Each completed batch advances progress and adds one fence wait. The earlier zero-wait measurements describe the original single submission.
+- On Linux, all 195 tests passed on both NVIDIA and Lavapipe. The 27 operator and FDK contract tests also passed with Vulkan synchronization validation enabled on NVIDIA. The 1024- and 1025-slice tests passed with maximum absolute errors of 1.20e-8 and 1.21e-8 respectively.
+- On Lavapipe, 180 and 720 views produced 12 and 45 progress updates respectively. Neither case transferred data or allocated new data buffers inside the projection loop.

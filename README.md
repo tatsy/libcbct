@@ -37,18 +37,28 @@ ctest --test-dir build/reference -C Release --output-on-failure
 ### VS Code and CMake presets
 
 Select a configure preset in CMake Tools and use its matching build and test
-presets. Windows uses Visual Studio 2022 x64. macOS uses Ninja.
+presets. Windows uses Visual Studio x64. macOS uses Ninja.
 
-| Configure preset | Build and test presets |
-| --- | --- |
-| `msvc2022` | `Debug`, `Release`, `RelWithDebInfo`, `MinSizeRel` |
-| `msvc2022-vulkan` | `msvc2022-vulkan-debug`, `msvc2022-vulkan-release` |
-| `macos-debug`, `macos-release`, `macos-vulkan-debug`, `macos-vulkan-release` | Same as the configure preset |
+| Configure preset | Build presets | Test presets |
+| --- | --- | --- |
+| `msvc2026` | `Debug`, `Release`, `RelWithDebInfo`, `MinSizeRel` | `Debug`, `Release` |
+| `msvc2022` | Use the build directory below | Use the build directory below |
+| `macos-debug`, `macos-release` | Same as the configure preset | Same as the configure preset |
+
+On Windows with Visual Studio 2022, specify the build directory explicitly.
 
 ```sh
-cmake --preset macos-vulkan-release
-cmake --build --preset macos-vulkan-release
-ctest --preset macos-vulkan-release
+cmake --preset msvc2022
+cmake --build build/msvc2022 --config Release
+ctest --test-dir build/msvc2022 -C Release --output-on-failure
+```
+
+On macOS, use the same preset for all three commands.
+
+```sh
+cmake --preset macos-release
+cmake --build --preset macos-release
+ctest --preset macos-release
 ```
 
 See [macOS verification](docs/benchmarks/vulkan-fdk-operators.md#macos)
@@ -159,6 +169,17 @@ serialize calls. Independent instances can run concurrently.
 An unavailable device or missing FDK feature raises `VulkanUnavailable`.
 There is no automatic CPU fallback.
 
+**Check device memory before migrating large scans.** The previous Vulkan
+implementation uploaded one projection at a time. The new path keeps all
+projections on the device throughout reconstruction. A 2048 × 2048 detector
+with 1,440 FP32 views needs 22.5 GiB for the input alone. A 512³ FP32 output
+adds 0.5 GiB before workspace, staging and driver overhead. This scan will
+exceed the capacity of a 16 GiB device. Splitting the volume into blocks or
+submitting projections in batches does not reduce the resident input size.
+Use `VulkanExecutionSession::estimateFdkMemory(geometry, viewCount)` to check
+device limits and estimate the buffer footprint. Available memory may be
+lower than the total heap size.
+
 ### Execution and device requirements
 
 The input contains FP32 line integrals ordered as `[x, y, view]`, with X
@@ -179,9 +200,11 @@ can reduce the supported volume size.
 runs the shared FDK recipe on the session's device. The optional
 `VulkanFdkStatistics` report separates transfers, buffer allocations and host
 waits inside the projection loop from the totals for the call. All projections
-and coefficients are uploaded before the loop. The result is an unnormalized
-FP32 volume. Use `estimateFdkMemory(geometry, viewCount)` to check limits and
-estimate buffer sizes before allocating. See the [operator validation notes](tests/README.md#independent-reference-and-vulkan-operators)
+and coefficients are uploaded before the loop. The session submits up to 16
+views per batch and keeps at most two batches in flight on the same queue.
+Progress advances when each batch's fence signals. It reaches 100% when
+backprojection completes, before the final volume readback.
+See the [operator validation notes](tests/README.md#independent-reference-and-vulkan-operators)
 and [measurements and capacity tests](docs/benchmarks/vulkan-fdk-operators.md).
 
 ## Run

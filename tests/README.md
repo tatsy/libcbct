@@ -40,7 +40,10 @@ The crop must equal the corresponding inverse values exactly. The backprojection
 test compares every output voxel for depths 5, 2 and 1 on the same device.
 
 The same suite runs the complete Vulkan recipe on the fixed inputs and
-checks transfer, allocation and host wait counts inside the projection loop.
+checks for zero transfers and data buffer allocations inside the projection loop.
+Expect one host fence wait per batch of up to 16 views, including the last
+partial batch. The 16, 17, 32 and 33 view cases check the progress display
+and compare the full reconstruction to the independent FP64 reference.
 It also tests a zero sinogram, new data and a changed geometry on one session.
 For timing and opt-in capacity checks, use the [M4/M5 results and macOS instructions](../docs/benchmarks/vulkan-fdk-operators.md).
 

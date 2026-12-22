@@ -16,14 +16,14 @@
 namespace libcbct::testing_utils {
 namespace {
 
-void checkLoop(const VulkanFdkStatistics &report) {
-    if (report.loopTransferBytes || report.loopBufferAllocations || report.loopHostWaits) {
-        throw std::runtime_error("Unexpected transfer, buffer allocation or host wait in the FDK loop");
+void checkLoop(const VulkanFdkStatistics &report, std::size_t views) {
+    if (report.loopTransferBytes || report.loopBufferAllocations || report.loopHostWaits != (views + 15) / 16) {
+        throw std::runtime_error("Unexpected transfer, buffer allocation or batch wait count in the FDK loop");
     }
 }
 
 template <typename Reconstruct>
-void measure(const char *fixture, RampFilter filter, const char *backend, const VolumeF64 &reference,
+void measure(const char *fixture, RampFilter filter, const char *backend, std::size_t views, const VolumeF64 &reference,
              Reconstruct reconstruct, VulkanFdkStatistics &report) {
     std::array<double, 5> samples{};
     double maximum = 0;
@@ -32,7 +32,7 @@ void measure(const char *fixture, RampFilter filter, const char *backend, const 
         const auto start = std::chrono::steady_clock::now();
         const VolumeF32 output = reconstruct();
         const auto end = std::chrono::steady_clock::now();
-        checkLoop(report);
+        checkLoop(report, views);
         if (run >= 0) {
             samples[run] = std::chrono::duration<double, std::milli>(end - start).count();
         }
@@ -65,13 +65,13 @@ void compare(const char *fixture, const VolumeF32 &input, const Geometry &geomet
         const auto reference = fdk_reference::reconstruct(input, geometry, filter);
         VulkanFdkStatistics report{};
         measure(
-            fixture, filter, "VulkanRecipe", reference,
+            fixture, filter, "VulkanRecipe", input.size<2>(), reference,
             [&] {
                 return Feldkamp(filter).reconstruct(input, geometry, &report);
             },
             report);
         measure(
-            fixture, filter, "VulkanRecipeSameDevice", reference,
+            fixture, filter, "VulkanRecipeSameDevice", input.size<2>(), reference,
             [&] { return shared.reconstructFdk(input, geometry, filter, &report); }, report);
     }
 }
@@ -121,7 +121,7 @@ void largeVolume(VulkanExecutionSession &session, int depth, bool estimateOnly) 
     }
     VulkanFdkStatistics report{};
     const auto output = session.reconstructFdk(input, geometry, RampFilter::RamLak, &report);
-    checkLoop(report);
+    checkLoop(report, views);
     if (output.elements().size_bytes() != hostOutput || report.readbackBytes != memory.volumeBytes
         || report.peakAllocationBytes < memory.peakBufferBytes) {
         throw std::runtime_error("Large volume size or allocation accounting mismatch");

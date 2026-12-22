@@ -570,6 +570,11 @@ void VulkanComputeBatch::dispatch(const VulkanComputeKernel &kernel, std::span<c
 }
 
 void VulkanComputeBatch::submitAndWait() {
+    submit();
+    wait();
+}
+
+void VulkanComputeBatch::submit() {
     if (!state_) {
         throw InvalidArgument("Moved-from Vulkan batch");
     }
@@ -582,6 +587,12 @@ void VulkanComputeBatch::submitAndWait() {
     std::lock_guard lock(state_->device->queueMutex);
     state_->device->queue.submit(vk::SubmitInfo({}, {}, state_->command), *state_->fence);
     state_->inFlight = true;
+}
+
+void VulkanComputeBatch::wait() {
+    if (!state_ || !state_->inFlight) {
+        throw InvalidArgument("No Vulkan batch in flight");
+    }
     const auto result =
         state_->device->device->waitForFences(*state_->fence, true, std::numeric_limits<std::uint64_t>::max());
     if (result != vk::Result::eSuccess) {
