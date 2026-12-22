@@ -174,9 +174,7 @@ TEST_F(VulkanOperators, PackedTransfersPreserveBitsAcrossAlignedSlicesAndShortLa
         const auto before = session->statistics();
         auto volume = session->allocateVolume({ 17, 19, 5 }, depth);
         EXPECT_EQ(session->statistics().bufferAllocations - before.bufferAllocations, (5 + depth - 1) / depth);
-        EXPECT_EQ(volume.backend(), Backend::Vulkan);
         EXPECT_EQ(volume.context(), session->context());
-        EXPECT_THROW(volume.hostElements(), InvalidArgument);
         EXPECT_THROW(volume.slice(5), InvalidArgument);
         EXPECT_TRUE(volume.overlaps(volume.slice(2)));
         EXPECT_FALSE(volume.slice(1).overlaps(volume.slice(2)));

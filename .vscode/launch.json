@@ -8,9 +8,7 @@
       "program": "${command:cmake.launchTargetPath}",
       "args": [
         "--config",
-        "${input:configPath}",
-        "--backend",
-        "${input:backend}"
+        "${input:configPath}"
       ],
       "stopAtEntry": false,
       "cwd": "${workspaceFolder}",
@@ -24,18 +22,6 @@
       "type": "promptString",
       "description": "Path to the reconstruction config.json",
       "default": "data/amazon_cast/config.json"
-    },
-    {
-      "id": "backend",
-      "type": "pickString",
-      "description": "Reconstruction backend (must be enabled in the selected CMake preset)",
-      "options": [
-        "auto",
-        "cpu",
-        "cuda",
-        "vulkan"
-      ],
-      "default": "auto"
     }
   ]
 }

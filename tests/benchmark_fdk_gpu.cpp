@@ -10,15 +10,9 @@
 
 #include "FdkReference.h"
 #include "Phantom.h"
-#include "Reconstruction/FeldkampCpu.h"
-#include "Reconstruction/FeldkampVulkan.h"
+#include "Reconstruction/Feldkamp.h"
 #include "Reconstruction/VulkanOperators.h"
 #include "Utils/VulkanCompute.h"
-#if defined(LIBCBCT_WITH_CUDA)
-#include <cuda_runtime.h>
-#include "Reconstruction/FeldkampCuda.h"
-#endif
-
 namespace libcbct::testing_utils {
 namespace {
 
@@ -30,7 +24,7 @@ void checkLoop(const VulkanFdkStatistics &report) {
 
 template <typename Reconstruct>
 void measure(const char *fixture, RampFilter filter, const char *backend, const VolumeF64 &reference,
-             Reconstruct reconstruct, VulkanFdkStatistics *report = nullptr) {
+             Reconstruct reconstruct, VulkanFdkStatistics &report) {
     std::array<double, 5> samples{};
     double maximum = 0;
     // Include setup and transfers. Check all runs, but exclude the warm-up from timing.
@@ -38,9 +32,7 @@ void measure(const char *fixture, RampFilter filter, const char *backend, const 
         const auto start = std::chrono::steady_clock::now();
         const VolumeF32 output = reconstruct();
         const auto end = std::chrono::steady_clock::now();
-        if (report) {
-            checkLoop(*report);
-        }
+        checkLoop(report);
         if (run >= 0) {
             samples[run] = std::chrono::duration<double, std::milli>(end - start).count();
         }
@@ -59,14 +51,10 @@ void measure(const char *fixture, RampFilter filter, const char *backend, const 
     std::sort(samples.begin(), samples.end());
     std::fprintf(stderr, "%s,%s,%s,%.3f,%.9g", fixture, filter == RampFilter::RamLak ? "RamLak" : "SheppLogan", backend,
                  samples[samples.size() / 2], maximum);
-    if (report) {
-        std::cerr << ',' << report->uploadBytes << ',' << report->readbackBytes << ',' << report->bufferAllocations
-                  << ',' << report->memory.peakBufferBytes << ',' << report->peakAllocationBytes << ','
-                  << report->hostWaits << ',' << report->loopTransferBytes << ',' << report->loopBufferAllocations
-                  << ',' << report->loopHostWaits << '\n';
-    } else {
-        std::cerr << ",,,,,,,,,\n";
-    }
+    std::cerr << ',' << report.uploadBytes << ',' << report.readbackBytes << ',' << report.bufferAllocations
+                  << ',' << report.memory.peakBufferBytes << ',' << report.peakAllocationBytes << ','
+                  << report.hostWaits << ',' << report.loopTransferBytes << ',' << report.loopBufferAllocations
+                  << ',' << report.loopHostWaits << '\n';
     if (maximum >= 1e-6) {
         throw std::runtime_error("FDK maximum absolute error exceeds the reference tolerance");
     }
@@ -75,28 +63,16 @@ void measure(const char *fixture, RampFilter filter, const char *backend, const 
 void compare(const char *fixture, const VolumeF32 &input, const Geometry &geometry, VulkanExecutionSession &shared) {
     for (auto filter : { RampFilter::RamLak, RampFilter::SheppLogan }) {
         const auto reference = fdk_reference::reconstruct(input, geometry, filter);
-        const auto legacy = [&](const char *backend, const ReconstructionBase &fdk) {
-            measure(fixture, filter, backend, reference, [&] { return fdk.reconstruct(input, geometry); });
-        };
-        legacy("CPU", FeldkampCpu(filter));
-        legacy("Vulkan", FeldkampVulkan(LIBCBCT_SLANG_KERNEL_DIR, filter));
-#if defined(LIBCBCT_WITH_CUDA)
-        int count = 0;
-        if (cudaGetDeviceCount(&count) == cudaSuccess && count > 0) {
-            legacy("CUDA", FeldkampCuda(filter));
-        }
-#endif
         VulkanFdkStatistics report{};
         measure(
             fixture, filter, "VulkanRecipe", reference,
             [&] {
-                VulkanExecutionSession session(LIBCBCT_SLANG_KERNEL_DIR);
-                return session.reconstructFdk(input, geometry, filter, &report);
+                return Feldkamp(filter).reconstruct(input, geometry, &report);
             },
-            &report);
+            report);
         measure(
             fixture, filter, "VulkanRecipeSameDevice", reference,
-            [&] { return shared.reconstructFdk(input, geometry, filter, &report); }, &report);
+            [&] { return shared.reconstructFdk(input, geometry, filter, &report); }, report);
     }
 }
 

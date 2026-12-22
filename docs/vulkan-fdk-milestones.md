@@ -2,7 +2,7 @@
 
 計画の起点は `dev` の `64cefc2`（2026-12-21 に確認）。チェック欄は各マイルストーンの完了条件を表す。
 
-**M4 完了。M5 は実装と NVIDIA 実機検証を完了し、macOS 実機検証を残している。** [M1 の基準値](benchmarks/vulkan-fdk-baseline.md)、[M2・M3 の検証結果](../tests/README.md#independent-reference-and-vulkan-operators)、[M4・M5 の計測結果](benchmarks/vulkan-fdk-operators.md)と [macOS の実行手順](benchmarks/vulkan-fdk-operators.md#macos)を参照。
+**M6 の実装と Linux 検証を完了。M5 の Apple Silicon 実測は使用した ICD が未確認。** [M1 の基準値](benchmarks/vulkan-fdk-baseline.md)、[M2・M3 の検証結果](../tests/README.md#independent-reference-and-vulkan-operators)、[M4・M5 の計測結果](benchmarks/vulkan-fdk-operators.md)と [macOS の実行手順](benchmarks/vulkan-fdk-operators.md#macos)を参照。
 
 **ゴールは、ライブラリと CLI が同じ Vulkan オペレータで FDK 再構成を実行し、その結果を独立した CPU 参照実装で検証できること。** CPU 参照実装はテスト専用とし、製品のバックエンドや実行時のフォールバックには使わない。対象は Ram-Lak と Shepp-Logan を使う FDK に限る。
 
@@ -25,11 +25,11 @@ M1 で比較基準を確立し、M2 から M4 で新しい実行経路を作る�
 - ボリュームは固定長 Descriptor Array で扱う。単一ブロックでも同じカーネルを使う。64 ビットインデックス拡張、Buffer Device Address、可変長配列、別方式への自動切り替えは必要性が判明するまで保留する。
 - 反復再構成、Python バインディング、複数 GPU、バックエンドの混在は今回の範囲外。
 
-現行の [AGENTS.md](../AGENTS.md) には CPU・CUDA バックエンドを継続する方針がある。この文書は移行計画であり、現行のサポート範囲は変更しない。M6 の実装に先立ち、開発方針と互換性の扱いを新しい目標に合わせる。
+[開発方針](../AGENTS.md)に従い、製品は Vulkan のみを使用する。CPU はテスト専用の独立した参照実装として維持する。[移行手順](../README.md#migration-to-vulkan-fdk)を参照。
 
 ## M1　CPU 参照実装と比較基準を確立する
 
-現在の [Feldkamp](../src/Reconstruction/Feldkamp.cpp) は CPU オペレータを組み合わせる。一方、[FeldkampCpu](../src/Reconstruction/FeldkampCpu.cpp) と [FeldkampVulkan](../src/Reconstruction/FeldkampVulkan.cpp) はそれぞれ独立した投影ループを持つ。まず、公開バックエンドを整理しても残せる比較基準を作る。
+移行前の `Feldkamp` は CPU オペレータを組み合わせ、`FeldkampCpu` と `FeldkampVulkan` はそれぞれ独立した投影ループを持っていた。M1 で製品の変更に依存しない比較基準を作成した。
 
 - [x] [FdkReference.h](../tests/FdkReference.h) の直接計算と [Phantom.h](../tests/Phantom.h) の入力生成を活用する。必要な CPU 再構成処理をテスト専用に切り出し、製品のレシピ、Slang カーネル、Vulkan FFT に依存せず実行できることを確認する。
 - [x] [既存の数値契約](../tests/test_fdk_contracts.cpp) を参照実装にも適用する。球体ファントム（入力 128×128×180、出力 64³）と矩形検出器（入力 17×19×7、出力 17×19×5）を両フィルタで固定し、現行 CPU・Vulkan 版の結果を記録する。
@@ -71,7 +71,16 @@ M1 で比較基準を確立し、M2 から M4 で新しい実行経路を作る�
 
 M4 の精度基準を満たし、M5 の結果からサポート範囲と既知の制約を明示できた段階で切り替える。
 
-- [ ] C++ の `Feldkamp` と CLI を同じ Vulkan 実行経路へ接続する。フィルタ、デバイス、SPIR-V の指定方法を明記する。Vulkan 未検出時、機能不足時、廃止したバックエンド指定時は理由を返す。
-- [ ] CPU・CUDA の公開バックエンド、演算別の選択設定、旧 Vulkan の重複ループを整理する。既存クラスや CLI の互換性が変わる箇所と移行例を README に記載する。
-- [ ] 製品のビルド、プリセット、CI、配布物から CUDA Toolkit、NVRTC、PTX、cuFFT への依存を外す。CPU 参照実装はテスト専用ターゲットに限定する。
-- [ ] CUDA のない環境でクリーンビルドし、公開ヘッダを使う最小アプリと CLI の両方で FDK を実行する。GPU なしの CPU 参照テストと、実機での Vulkan 回帰テストを独立して実行できることを確認する。
+- [x] C++ の `Feldkamp` と CLI を同じ Vulkan 実行経路へ接続する。フィルタ、デバイス、SPIR-V の指定方法を明記する。Vulkan 未検出時、機能不足時、廃止したバックエンド指定時は理由を返す。
+- [x] CPU・CUDA の公開バックエンド、演算別の選択設定、旧 Vulkan の重複ループを整理する。既存クラスや CLI の互換性が変わる箇所と移行例を README に記載する。
+- [x] 製品のビルド、プリセット、CI、配布物から CUDA Toolkit、NVRTC、PTX、cuFFT への依存を外す。CPU 参照実装はテスト専用ターゲットに限定する。
+- [x] 公開ヘッダを使う最小アプリと CLI の両方で FDK を実行する。GPU なしの CPU 参照テストと、実機での Vulkan 回帰テストを独立して実行できることを確認する。
+- [ ] CUDA Toolkit がインストールされていない環境でクリーンビルドを確認する。
+
+### M6 の検証記録
+
+- Linux の Release ビルドで `nvcc` を PATH から外し、CMake の CUDAToolkit 検出を禁止した。ホストには CUDA のインストールがある。コンパイルコマンドと共有ライブラリの依存先に CUDA 関連の参照はなかった。
+- NVIDIA GeForce RTX 3080 Laptop GPU と Mesa Lavapipe で各 194 件合格。公開ヘッダを使用する最小アプリ、廃止した CLI 設定とドライバー未検出の診断を含む。`LIBCBCT_REFERENCE_ONLY=ON` の独立ビルドではドライバーなしで 6 件合格。
+- CLI で 17×19 の 16 ビット TIFF 7 枚を 17³ に再構成した。既定設定と Shepp-Logan・デバイス・SPIR-V ディレクトリの明示指定は同一の出力だった。Ram-Lak では異なる出力となり、各ファイルは 9,826 バイトだった。
+- [FDK レシピ](../src/Reconstruction/detail/FdkRecipe.h)で投影順を保ち、角度を `(-π, π]` に収めて倍精度で計算し、最後に単精度へ変換する。符号付き矩形入力の FP64 参照に対する最大絶対誤差は NVIDIA で Ram-Lak が 1.17002e-6 から 5.55035e-7、Shepp-Logan が 8.84117e-7 から 4.32259e-7 に改善した。合格基準は引き続き 1e-6 未満。
+- M6 の Windows・macOS ビルドと GitHub Actions の実行結果は未確認。

@@ -17,7 +17,9 @@ inline void executeFdk(ConstVolumeView projections, ProjectionView padded, Proje
     for (std::size_t i = 0; i < count; ++i) {
         weight.apply(projections.slice(i), padded);
         filter.apply(padded, filtered);
-        const float theta = static_cast<float>(kTwoPi) * i / count;
+        // Keep the angle in (-pi, pi] before rounding once for the shader.
+        const double view = i <= count / 2 ? static_cast<double>(i) : -static_cast<double>(count - i);
+        const float theta = static_cast<float>(static_cast<double>(kTwoPi) * view / count);
         const float scale = static_cast<float>(kPi) / count;
         backprojection.accumulate(filtered, volume, theta, scale);
         progress.step();

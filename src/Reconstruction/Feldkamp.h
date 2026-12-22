@@ -1,31 +1,36 @@
 #pragma once
 
-#include <optional>
+#include <filesystem>
+#include <memory>
 
-#include "Execution.h"
 #include "ReconstructionBase.h"
 
 namespace libcbct {
 
+struct VulkanDeviceInfo;
+struct VulkanFdkStatistics;
+
 struct FeldkampOptions {
-    Backend backend = Backend::Cpu;
     RampFilter filter = RampFilter::SheppLogan;
-    std::optional<Backend> weightBackend;
-    std::optional<Backend> filterBackend;
-    std::optional<Backend> backprojectionBackend;
+    // Empty selects the SPIR-V directory from the build.
+    std::filesystem::path kernelDirectory;
+    int deviceIndex = -1;
 };
 
-// Operator-based FDK. Only CPU operators are currently registered. Explicit
-// unsupported selections throw; no implicit fallback to another backend.
-// Each reconstruct() has a fresh session; concurrent calls do not share workspaces.
-class LIBCBCT_API Feldkamp : public ReconstructionBase {
+// Each instance owns one Vulkan session. Copies share the session and
+// serialize reconstruction calls. Independent instances may run concurrently.
+class LIBCBCT_API Feldkamp final : public ReconstructionBase {
 public:
-    explicit Feldkamp(Backend backend = Backend::Cpu, RampFilter filter = RampFilter::SheppLogan);
+    explicit Feldkamp(RampFilter filter = RampFilter::SheppLogan);
     explicit Feldkamp(FeldkampOptions options);
+
+    const VulkanDeviceInfo &deviceInfo() const;
     VolumeF32 reconstruct(const VolumeF32 &sinogram, const Geometry &geometry) const override;
+    VolumeF32 reconstruct(const VolumeF32 &sinogram, const Geometry &geometry, VulkanFdkStatistics *report) const;
 
 private:
-    FeldkampOptions options_;
+    struct State;
+    std::shared_ptr<State> state_;
 };
 
 }  // namespace libcbct

@@ -7,19 +7,14 @@ set(FETCHCONTENT_QUIET ON)
 # ===============================================
 # Options
 # ===============================================
-option(LIBCBCT_WITH_CUDA "Build with CUDA support" OFF)
-option(LIBCBCT_WITH_VULKAN "Build with Vulkan compute and reconstruction support" OFF)
+option(LIBCBCT_REFERENCE_ONLY "Build only the independent CPU reference tests" OFF)
 option(LIBCBCT_WITH_OPENMP "Build with OpenMP support" OFF)
 option(LIBCBCT_BUILD_TESTS "Build tests" OFF)
 option(LIBCBCT_BUILD_STATIC_LIBS "Build static libraries rather than shared libraries" OFF)
 option(LIBCBCT_BUILD_OPENCV_FROM_SOURCE "Build OpenCV from source" OFF)
 
-# Slang is a dependency of either GPU backend, not an independent build option.
-# Remove the former option from existing build trees before deriving its value.
-unset(LIBCBCT_WITH_SLANG CACHE)
-set(LIBCBCT_WITH_SLANG OFF)
-if (LIBCBCT_WITH_CUDA OR LIBCBCT_WITH_VULKAN)
-  set(LIBCBCT_WITH_SLANG ON)
+if (LIBCBCT_REFERENCE_ONLY)
+  set(LIBCBCT_BUILD_TESTS ON)
 endif()
 
 # ===============================================
@@ -40,29 +35,6 @@ if (MSVC)
 endif()
 
 # ===============================================
-# OpenMP
-# ===============================================
-if (LIBCBCT_WITH_OPENMP)
-  find_package(OpenMP REQUIRED)
-  message(STATUS "OpenMP found: ${OpenMP_CXX_FLAGS}")
-endif()
-
-# ===============================================
-# CUDA
-# ===============================================
-if (LIBCBCT_WITH_CUDA)
-  find_package(CUDAToolkit REQUIRED)
-  if (NOT TARGET CUDA::nvrtc)
-    message(FATAL_ERROR "The CUDA backend requires NVRTC to compile Slang kernels to PTX")
-  endif()
-  get_target_property(LIBCBCT_CUFFT_LIBRARY CUDA::cufft IMPORTED_LOCATION)
-  message(STATUS "Building CUDA backend with Slang PTX")
-  message(STATUS "  CUDA toolkit version: ${CUDAToolkit_VERSION}")
-  message(STATUS "  cuFFT: ${LIBCBCT_CUFFT_LIBRARY}")
-endif()
-
-
-# ===============================================
 # Output directories
 # ===============================================
 foreach(CONFIG_TYPE Debug Release RelWithDebInfo MinSizeRel)
@@ -74,129 +46,48 @@ endforeach()
 set(CMAKE_DEBUG_POSTFIX "-debug")
 
 # ===============================================
-# Vulkan
+# Tests
 # ===============================================
-if (LIBCBCT_WITH_VULKAN)
-  include(cmake/VulkanDependencies.cmake)
+if (LIBCBCT_BUILD_TESTS)
+  FetchContent_Declare(
+    googletest
+    GIT_REPOSITORY https://github.com/google/googletest
+    GIT_TAG v1.17.0
+    GIT_SHALLOW TRUE
+  )
+
+  # Use the shared C runtime (/MD) on MSVC to match libcbct
+  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(googletest)
+
+  enable_testing()
 endif()
 
-if (APPLE AND LIBCBCT_WITH_VULKAN)
+
+if (LIBCBCT_REFERENCE_ONLY)
+  add_subdirectory(tests)
+  return()
+endif()
+
+if (LIBCBCT_WITH_CUDA OR (DEFINED LIBCBCT_WITH_VULKAN AND NOT LIBCBCT_WITH_VULKAN))
+  message(FATAL_ERROR "libcbct now requires Vulkan. Remove legacy backend flags or use LIBCBCT_REFERENCE_ONLY=ON for CPU reference tests.")
+endif()
+
+if (LIBCBCT_WITH_OPENMP)
+  find_package(OpenMP REQUIRED)
+endif()
+
+include(cmake/VulkanDependencies.cmake)
+if (APPLE)
   get_filename_component(LIBCBCT_VULKAN_LIB_DIR "${Vulkan_LIBRARY}" DIRECTORY)
   list(APPEND CMAKE_BUILD_RPATH "${LIBCBCT_VULKAN_LIB_DIR}")
 endif()
 
-# ===============================================
-# Slang
-# ===============================================
-if (LIBCBCT_WITH_SLANG)
-  # Keep dependency settings local to avoid changing LibCBCT's build options.
-  function(libcbct_setup_slang)
-    set(slang_ROOT "" CACHE PATH "Root directory of a local Slang installation")
-    set(slang_hints "${slang_ROOT}" "$ENV{slang_ROOT}" "$ENV{SLANG_ROOT}" "$ENV{VULKAN_SDK}")
-
-    # Prefer Slang's installed CMake package when available.
-    find_package(slang QUIET CONFIG HINTS ${slang_hints})
-    if (TARGET slang::slang)
-      message(STATUS "Using local Slang CMake package: ${slang_DIR}")
-      return()
-    endif()
-
-    # Binary distributions such as the Vulkan SDK may not include a CMake package.
-    find_program(SLANGC_EXECUTABLE NAMES slangc HINTS ${slang_hints} PATH_SUFFIXES bin)
-    if (SLANGC_EXECUTABLE)
-      get_filename_component(slang_bin_dir "${SLANGC_EXECUTABLE}" DIRECTORY)
-      get_filename_component(slang_prefix "${slang_bin_dir}" DIRECTORY)
-      list(APPEND slang_hints "${slang_prefix}")
-    endif()
-    find_path(SLANG_INCLUDE_DIR NAMES slang.h HINTS ${slang_hints}
-      PATH_SUFFIXES include include/slang)
-    find_library(SLANG_LIBRARY NAMES slang slang-compiler HINTS ${slang_hints}
-      PATH_SUFFIXES lib lib64)
-    if (WIN32)
-      find_file(SLANG_RUNTIME_LIBRARY NAMES slang.dll slang-compiler.dll
-        HINTS "${slang_bin_dir}" ${slang_hints} PATH_SUFFIXES bin)
-    endif()
-
-    if (SLANGC_EXECUTABLE AND SLANG_INCLUDE_DIR AND SLANG_LIBRARY
-        AND (NOT WIN32 OR SLANG_RUNTIME_LIBRARY))
-      add_library(slang::slang SHARED IMPORTED)
-      set_target_properties(slang::slang PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${SLANG_INCLUDE_DIR}")
-      if (WIN32)
-        set_target_properties(slang::slang PROPERTIES
-          IMPORTED_IMPLIB "${SLANG_LIBRARY}"
-          IMPORTED_LOCATION "${SLANG_RUNTIME_LIBRARY}")
-      else()
-        set_target_properties(slang::slang PROPERTIES
-          IMPORTED_LOCATION "${SLANG_LIBRARY}")
-      endif()
-      set(SLANG_EXECUTABLE "${SLANGC_EXECUTABLE}" CACHE FILEPATH "Path to the slangc executable")
-      message(STATUS "Using local Slang: ${SLANGC_EXECUTABLE}")
-      message(STATUS "  Slang compiler API: ${SLANG_LIBRARY}")
-      return()
-    endif()
-
-    message(STATUS "Local Slang not found. Building Slang from source...")
-    # Slang loads helper libraries by their upstream filenames at runtime.
-    set(CMAKE_DEBUG_POSTFIX "")
-    # Only the compiler API and command-line compiler are needed for kernels.
-    foreach(component GFX SLANG_RHI SLANGD SLANGI SLANGRT
-                      TESTS EXAMPLES REPLAYER CUDA OPTIX NVAPI XLIB AFTERMATH DXIL)
-      set(SLANG_ENABLE_${component} OFF)
-    endforeach()
-    set(SLANG_ENABLE_SLANGC ON)
-    # SPIR-V generation uses this wrapper for optimization and validation.
-    set(SLANG_ENABLE_SLANG_GLSLANG ON)
-    set(SLANG_ENABLE_SPIRV_TOOLS_MIMALLOC OFF)
-    set(SLANG_ENABLE_PREBUILT_BINARIES OFF)
-    set(SLANG_EXCLUDE_DAWN ON)
-    set(SLANG_EXCLUDE_TINT ON)
-    # LLVM is only needed for Slang's CPU compilation targets.
-    set(SLANG_SLANG_LLVM_FLAVOR DISABLE)
-    set(SLANG_LIB_TYPE SHARED)
-
-    FetchContent_Declare(
-      slang
-      GIT_REPOSITORY https://github.com/shader-slang/slang.git
-      GIT_TAG v2025.24.3
-      GIT_SHALLOW TRUE
-      GIT_PROGRESS TRUE
-      GIT_SUBMODULES
-        external/unordered_dense
-        external/miniz
-        external/lz4
-        external/vulkan
-        external/spirv-headers
-        external/spirv-tools
-        external/glslang
-        external/metal-cpp
-        external/lua
-      GIT_SUBMODULES_RECURSE FALSE
-    )
-    FetchContent_MakeAvailable(slang)
-    # The compiler loads this helper at runtime rather than linking it directly.
-    add_dependencies(slang slang-glslang)
-    # Use the same API target name as Slang's installed CMake package.
-    if (NOT TARGET slang::slang)
-      add_library(slang::slang ALIAS slang)
-    endif()
-  endfunction()
-
-  libcbct_setup_slang()
-
-  if (NOT TARGET slangc)
-    find_program(SLANGC_EXECUTABLE NAMES slangc
-      HINTS "${slang_ROOT}" "$ENV{slang_ROOT}"
-            "$ENV{SLANG_ROOT}" "$ENV{VULKAN_SDK}"
-      PATH_SUFFIXES bin
-      REQUIRED)
-    add_executable(slangc IMPORTED)
-    set_target_properties(slangc PROPERTIES
-      IMPORTED_LOCATION "${SLANGC_EXECUTABLE}")
-  endif()
-
-  include(cmake/SlangKernels.cmake)
-endif()
+# Only the command-line compiler is used at build time.
+find_program(SLANGC_EXECUTABLE NAMES slangc
+  HINTS "${slang_ROOT}" "$ENV{SLANG_ROOT}" "$ENV{VULKAN_SDK}" PATH_SUFFIXES bin REQUIRED)
+include(cmake/SlangKernels.cmake)
 
 # ===============================================
 # OpenCV
@@ -259,27 +150,7 @@ else()
   )
 endif()
 
-# ===============================================
-# Tests
-# ===============================================
+add_subdirectory(src)
 if (LIBCBCT_BUILD_TESTS)
-  FetchContent_Declare(
-    googletest
-    GIT_REPOSITORY https://github.com/google/googletest
-    GIT_TAG v1.17.0
-    GIT_SHALLOW TRUE
-  )
-
-  # Use the shared C runtime (/MD) on MSVC to match libcbct
-  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-  FetchContent_MakeAvailable(googletest)
-
-  enable_testing()
   add_subdirectory(tests)
 endif()
-
-# ===============================================
-# Traverse subdirectories
-# ===============================================
-add_subdirectory(src)

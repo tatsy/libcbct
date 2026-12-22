@@ -1,7 +1,5 @@
 #pragma once
 
-#if defined(LIBCBCT_WITH_VULKAN)
-
 #include "VulkanCompute.h"
 
 namespace libcbct {
@@ -26,5 +24,3 @@ private:
 };
 
 }  // namespace libcbct
-
-#endif

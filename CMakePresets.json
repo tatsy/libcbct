@@ -12,15 +12,13 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "installDir": "${sourceDir}/build/install/${presetName}",
       "cacheVariables": {
-        "LIBCBCT_WITH_CUDA": "OFF",
-        "LIBCBCT_WITH_VULKAN": "OFF",
         "LIBCBCT_WITH_OPENMP": "OFF",
         "LIBCBCT_BUILD_TESTS": "ON"
       }
     },
     {
       "name": "msvc2022",
-      "displayName": "Windows x64 | CPU",
+      "displayName": "Windows x64 | Vulkan",
       "inherits": "base",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
@@ -34,28 +32,9 @@
       }
     },
     {
-      "name": "msvc2022-cuda",
-      "displayName": "Windows x64 | CUDA",
-      "inherits": "msvc2022",
-      "cacheVariables": {
-        "LIBCBCT_WITH_CUDA": "ON"
-      }
-    },
-    {
       "name": "msvc2022-vulkan",
       "displayName": "Windows x64 | Vulkan",
-      "inherits": "msvc2022",
-      "cacheVariables": {
-        "LIBCBCT_WITH_VULKAN": "ON"
-      }
-    },
-    {
-      "name": "msvc2022-cuda-vulkan",
-      "displayName": "Windows x64 | CUDA + Vulkan",
-      "inherits": "msvc2022-cuda",
-      "cacheVariables": {
-        "LIBCBCT_WITH_VULKAN": "ON"
-      }
+      "inherits": "msvc2022"
     },
     {
       "name": "macos-base",
@@ -73,7 +52,7 @@
     },
     {
       "name": "macos-debug",
-      "displayName": "macOS | CPU | Debug",
+      "displayName": "macOS | Vulkan | Debug",
       "inherits": "macos-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
@@ -81,7 +60,7 @@
     },
     {
       "name": "macos-release",
-      "displayName": "macOS | CPU | Release",
+      "displayName": "macOS | Vulkan | Release",
       "inherits": "macos-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
@@ -92,8 +71,7 @@
       "displayName": "macOS | Vulkan | Debug",
       "inherits": "macos-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "LIBCBCT_WITH_VULKAN": "ON"
+        "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
@@ -101,8 +79,7 @@
       "displayName": "macOS | Vulkan | Release",
       "inherits": "macos-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LIBCBCT_WITH_VULKAN": "ON"
+        "CMAKE_BUILD_TYPE": "Release"
       }
     }
   ],
@@ -157,18 +134,6 @@
       "configuration": "MinSizeRel"
     },
     {
-      "name": "msvc2022-cuda-debug",
-      "inherits": "build-windows",
-      "configurePreset": "msvc2022-cuda",
-      "configuration": "Debug"
-    },
-    {
-      "name": "msvc2022-cuda-release",
-      "inherits": "build-windows",
-      "configurePreset": "msvc2022-cuda",
-      "configuration": "Release"
-    },
-    {
       "name": "msvc2022-vulkan-debug",
       "inherits": "build-windows",
       "configurePreset": "msvc2022-vulkan",
@@ -178,18 +143,6 @@
       "name": "msvc2022-vulkan-release",
       "inherits": "build-windows",
       "configurePreset": "msvc2022-vulkan",
-      "configuration": "Release"
-    },
-    {
-      "name": "msvc2022-cuda-vulkan-debug",
-      "inherits": "build-windows",
-      "configurePreset": "msvc2022-cuda-vulkan",
-      "configuration": "Debug"
-    },
-    {
-      "name": "msvc2022-cuda-vulkan-release",
-      "inherits": "build-windows",
-      "configurePreset": "msvc2022-cuda-vulkan",
       "configuration": "Release"
     },
     {
@@ -276,18 +229,6 @@
       "configuration": "MinSizeRel"
     },
     {
-      "name": "msvc2022-cuda-debug",
-      "inherits": "test-windows",
-      "configurePreset": "msvc2022-cuda",
-      "configuration": "Debug"
-    },
-    {
-      "name": "msvc2022-cuda-release",
-      "inherits": "test-windows",
-      "configurePreset": "msvc2022-cuda",
-      "configuration": "Release"
-    },
-    {
       "name": "msvc2022-vulkan-debug",
       "inherits": "test-windows",
       "configurePreset": "msvc2022-vulkan",
@@ -297,18 +238,6 @@
       "name": "msvc2022-vulkan-release",
       "inherits": "test-windows",
       "configurePreset": "msvc2022-vulkan",
-      "configuration": "Release"
-    },
-    {
-      "name": "msvc2022-cuda-vulkan-debug",
-      "inherits": "test-windows",
-      "configurePreset": "msvc2022-cuda-vulkan",
-      "configuration": "Debug"
-    },
-    {
-      "name": "msvc2022-cuda-vulkan-release",
-      "inherits": "test-windows",
-      "configurePreset": "msvc2022-cuda-vulkan",
       "configuration": "Release"
     },
     {

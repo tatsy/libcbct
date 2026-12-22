@@ -1,7 +1,5 @@
 #pragma once
 
-#if defined(LIBCBCT_WITH_VULKAN)
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -127,5 +125,3 @@ private:
 };
 
 }  // namespace libcbct
-
-#endif  // LIBCBCT_WITH_VULKAN

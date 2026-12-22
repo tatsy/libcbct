@@ -1,21 +1,11 @@
 #include <cmath>
 #include <iostream>
-#include <fstream>
-#include <algorithm>
-#include <vector>
-#include <atomic>
-#include <mutex>
 #include <filesystem>
-#include <memory>
 
 #include <cxxopts.hpp>
 #include <opencv2/opencv.hpp>
 
 #include "libcbct.h"
-
-#if defined(LIBCBCT_WITH_VULKAN)
-#include "Utils/VulkanCompute.h"
-#endif
 
 namespace fs = std::filesystem;
 namespace cbct = libcbct;
@@ -31,26 +21,16 @@ static void onTrackbar(int pos, void *userdata) {
 
 int run(int argc, char **argv) {
     // Parse command line options
-    cxxopts::Options options("cbct_ext");
+    cxxopts::Options options("cbct_exe");
     options.add_options()("h,help", "Print help");
     options.add_options()("c,config", "Input configuration file", cxxopts::value<std::string>());
     options.add_options()("s,size", "Reconstruction volume size (cubic)", cxxopts::value<int>()->default_value("512"));
-    options.add_options()("b,backend", "Reconstruction backend: auto, cpu, cuda, vulkan",
-                          cxxopts::value<std::string>()->default_value("auto"));
-#if defined(LIBCBCT_WITH_CUDA)
-    const std::string defaultPtxDirectory = LIBCBCT_SLANG_KERNEL_DIR;
-#else
-    const std::string defaultPtxDirectory;
-#endif
-    options.add_options()("ptx-dir", "Directory containing FDK PTX and reflection files",
-                          cxxopts::value<std::string>()->default_value(defaultPtxDirectory));
-#if defined(LIBCBCT_WITH_VULKAN) && defined(LIBCBCT_SLANG_KERNEL_DIR)
-    const std::string defaultSpirvDirectory = LIBCBCT_SLANG_KERNEL_DIR;
-#else
-    const std::string defaultSpirvDirectory;
-#endif
-    options.add_options()("spirv-dir", "Directory containing FDK/FFT SPIR-V and reflection files",
-                          cxxopts::value<std::string>()->default_value(defaultSpirvDirectory));
+    options.add_options()("b,backend", "Reconstruction backend (vulkan only)",
+                          cxxopts::value<std::string>()->default_value("vulkan"));
+    options.add_options()("filter", "Ramp filter: ram-lak or shepp-logan",
+                          cxxopts::value<std::string>()->default_value("shepp-logan"));
+    options.add_options()("spirv-dir", "Directory containing SPIR-V and reflection files",
+                          cxxopts::value<std::string>());
     options.add_options()("vulkan-device", "Vulkan physical device index (-1 selects automatically)",
                           cxxopts::value<int>()->default_value("-1"));
     options.add_options()("no-preview", "Save the reconstructed volume without opening a preview window");
@@ -61,53 +41,24 @@ int run(int argc, char **argv) {
         return 0;
     }
 
-    std::string backend = configs["backend"].as<std::string>();
-
-    // Auto-select backend if not specified
-    if (backend == "auto") {
-        backend = "cpu";
-
-        // Check for CUDA availability
-#if defined(LIBCBCT_WITH_CUDA)
-        int deviceCount = 0;
-        if (cudaGetDeviceCount(&deviceCount) == cudaSuccess && deviceCount > 0) {
-            backend = "cuda";
-        }
-#endif
-
-        // Check for Vulkan availability
-#if defined(LIBCBCT_WITH_VULKAN)
-        if (backend == "cpu") {
-            try {
-                if (!cbct::VulkanComputeContext::availableDevices().empty()) {
-                    backend = "vulkan";
-                }
-            } catch (const cbct::VulkanUnavailable &) {
-                // A Vulkan build can run on a host without a compatible driver.
-            }
-        }
-#endif
+    const auto backend = configs["backend"].as<std::string>();
+    if (backend != "vulkan") {
+        throw cbct::InvalidArgument("Unsupported backend '" + backend + "'. Only Vulkan is supported. "
+                                    "Omit --backend or specify --backend vulkan.");
     }
-
-    // Create reconstruction object based on the selected backend
-    std::unique_ptr<cbct::ReconstructionBase> fdk;
-    if (backend == "cpu") {
-        fdk = std::make_unique<cbct::FeldkampCpu>(cbct::RampFilter::SheppLogan);
-    } else if (backend == "cuda") {
-#if defined(LIBCBCT_WITH_CUDA)
-        fdk = std::make_unique<cbct::FeldkampCuda>(configs["ptx-dir"].as<std::string>(), cbct::RampFilter::SheppLogan);
-#else
-        throw libcbct::InvalidArgument("CUDA backend is unavailable; rebuild with LIBCBCT_WITH_CUDA=ON");
-#endif
-    } else if (backend == "vulkan") {
-#if defined(LIBCBCT_WITH_VULKAN)
-        fdk = std::make_unique<cbct::FeldkampVulkan>(configs["spirv-dir"].as<std::string>(),
-                                                     cbct::RampFilter::SheppLogan, configs["vulkan-device"].as<int>());
-#else
-        throw libcbct::InvalidArgument("Vulkan backend is unavailable; rebuild with LIBCBCT_WITH_VULKAN=ON");
-#endif
-    } else {
-        throw libcbct::InvalidArgument("Unknown backend '" + backend + "'; choose auto, cpu, cuda, or vulkan");
+    cbct::FeldkampOptions settings;
+    const auto filter = configs["filter"].as<std::string>();
+    if (filter == "ram-lak") {
+        settings.filter = cbct::RampFilter::RamLak;
+    } else if (filter != "shepp-logan") {
+        throw cbct::InvalidArgument("Unknown filter '" + filter + "'. Choose ram-lak or shepp-logan.");
+    }
+    settings.deviceIndex = configs["vulkan-device"].as<int>();
+    if (configs.count("spirv-dir")) {
+        settings.kernelDirectory = configs["spirv-dir"].as<std::string>();
+        if (settings.kernelDirectory.empty()) {
+            throw cbct::InvalidArgument("--spirv-dir requires a nonempty directory");
+        }
     }
 
     const int volSize = configs["size"].as<int>();
@@ -118,11 +69,9 @@ int run(int argc, char **argv) {
         std::cout << options.help() << std::endl;
         return 0;
     }
-    cbct::LIBCBCT_INFO("Reconstruction backend: {}", backend);
-    cbct::LIBCBCT_INFO("OpenMP threads: {}", omp_get_max_threads());
-    if (backend == "cuda") {
-        cbct::showCudaInfo();
-    }
+    const cbct::Feldkamp fdk(settings);
+    const auto &device = fdk.deviceInfo();
+    cbct::LIBCBCT_INFO("Vulkan device #{}: {}, filter: {}", device.index, device.name, filter);
 
     // Read device parameters
     fs::path configPath(configs["config"].as<std::string>());
@@ -170,7 +119,7 @@ int run(int argc, char **argv) {
                             cbct::vec3i(volSize, volSize, volSize), sod, sdd);
 
     // Reconstruction
-    cbct::VolumeF32 tomogram = fdk->reconstruct(sinogram, geometry);
+    cbct::VolumeF32 tomogram = fdk.reconstruct(sinogram, geometry);
 
     // Normalize CT values
     float minVal, maxVal;

@@ -25,14 +25,6 @@ struct FftStageParameters {
     int inverse;
 };
 
-struct CropFilteredParameters {
-    StructuredBuffer<float2> padded;
-    RWStructuredBuffer<float> filtered;
-    int length;
-    int detWidth;
-    int detHeight;
-};
-
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void fftPrepareRealKernel(uint3 threadID : SV_DispatchThreadID, uniform FftPrepareRealParameters params) {
@@ -67,14 +59,6 @@ void fftStageKernel(uint3 threadID : SV_DispatchThreadID, uniform FftStageParame
     float2 rotated = float2(cosine * b.x - sine * b.y, sine * b.x + cosine * b.y);
     params.spectrum[first] = a + rotated;
     params.spectrum[second] = a - rotated;
-}
-
-[shader("compute")]
-[numthreads(16, 16, 1)]
-void cropFilteredKernel(uint3 threadID : SV_DispatchThreadID, uniform CropFilteredParameters params) {
-    if (threadID.x >= uint(params.detWidth) || threadID.y >= uint(params.detHeight)) return;
-    params.filtered[threadID.y * uint(params.detWidth) + threadID.x] =
-        params.padded[threadID.y * uint(params.length) + threadID.x].x;
 }
 
 struct ResolveFilteredParameters {

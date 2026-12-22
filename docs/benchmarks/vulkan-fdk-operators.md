@@ -1,12 +1,22 @@
 # Vulkan 版 FDK の共通レシピ検証（M4・M5）
 
-2026-12-21〜22 に [M1 の計測](vulkan-fdk-baseline.md)と同じ Linux 実機で測定した。[共通レシピ](../../src/Reconstruction/detail/FdkRecipe.h)を呼ぶ入口は [VulkanExecutionSession::reconstructFdk](../../src/Reconstruction/VulkanOperators.cpp)。既存の `FeldkampVulkan` と CLI は M6 まで比較用の経路を維持する。
+2026-12-21〜22 に [M1 の計測](vulkan-fdk-baseline.md)と同じ Linux 実機で測定した。[共通レシピ](../../src/Reconstruction/detail/FdkRecipe.h)を呼ぶ入口は [VulkanExecutionSession::reconstructFdk](../../src/Reconstruction/VulkanOperators.cpp)。M5 では `FeldkampVulkan` と CLI に旧経路を残して比較した。M6 の検証結果は[マイルストーン](../vulkan-fdk-milestones.md#m6-の検証記録)を参照。
 
 | 環境 | 通常の再構成 | 4 GiB と 4 GiB 超 |
 |---|---|---|
 | Ubuntu 24.04.5 x86_64 / NVIDIA GeForce RTX 3080 Laptop GPU 16 GiB / 580.196.07 | 両フィルタで合格 | 2 ケースとも合格 |
-| macOS / Apple Silicon / KosmicKrisp | 未実施 | 未実施 |
-| macOS / Apple Silicon / MoltenVK | 未実施 | 未実施 |
+| macOS / Apple M4 Pro（ログ上のデバイス名、ICD 未確認） | 両フィルタで合格 | 2 ケースとも合格 |
+
+macOS の提供ログでは KosmicKrisp と MoltenVK のどちらで実行したか特定できない。以下は M5 の計測値で、M6 の角度計算変更前の結果。投影ループ内の転送、バッファ確保、ホスト待ちは全ケースで 0 だった。
+
+| 入力 | フィルタ | 共通レシピ ms | 同一セッション再利用 ms | 最大絶対誤差 |
+|---|---|---:|---:|---:|
+| 球体 | Ram-Lak | 32.277 | 25.981 | 8.82156e-8 |
+| 球体 | Shepp-Logan | 31.347 | 25.943 | 6.98659e-8 |
+| 矩形 | Ram-Lak | 9.376 | 5.133 | 2.74726e-7 |
+| 矩形 | Shepp-Logan | 9.185 | 4.832 | 2.26289e-7 |
+
+大容量テストは深さ 1024 と 1025 で全ボクセルが有限だった。256 スライス単位の境界を確認し、各スライスの中央 2 行で測った最大絶対誤差はそれぞれ 9.19173e-9、9.55169e-9。
 
 ## 数値精度と時間
 

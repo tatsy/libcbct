@@ -1,7 +1,5 @@
 #pragma once
 
-#if defined(LIBCBCT_WITH_VULKAN)
-
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -12,6 +10,8 @@
 #include "ReconstructionBase.h"
 
 namespace libcbct {
+
+struct VulkanDeviceInfo;
 
 // FP32 buffer payloads, including aligned slice strides. The host input and
 // output and the driver's own allocations are separate from this estimate.
@@ -47,6 +47,7 @@ public:
     VulkanExecutionSession &operator=(const VulkanExecutionSession &) = delete;
 
     const ExecutionContext &context() const noexcept;
+    const VulkanDeviceInfo &deviceInfo() const;
     ExecutionStatistics statistics() const noexcept;
 
     ProjectionView allocateProjection(ProjectionView::Shape shape);
@@ -109,5 +110,3 @@ private:
 };
 
 }  // namespace libcbct
-
-#endif

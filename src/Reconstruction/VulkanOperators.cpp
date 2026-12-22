@@ -242,12 +242,16 @@ struct VulkanExecutionState {
 }  // namespace detail
 
 VulkanExecutionSession::VulkanExecutionSession(std::filesystem::path kernelDirectory, int deviceIndex)
-    : state_(std::make_shared<detail::VulkanExecutionState>(ExecutionContext(Backend::Vulkan),
+    : state_(std::make_shared<detail::VulkanExecutionState>(ExecutionContext(),
                                                             std::move(kernelDirectory), deviceIndex)) {
 }
 
 const ExecutionContext &VulkanExecutionSession::context() const noexcept {
     return state_->context;
+}
+
+const VulkanDeviceInfo &VulkanExecutionSession::deviceInfo() const {
+    return state_->device.deviceInfo();
 }
 
 ExecutionStatistics VulkanExecutionSession::statistics() const noexcept {

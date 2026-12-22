@@ -221,7 +221,10 @@ VulkanComputeContext::VulkanComputeContext(int deviceIndex) {
         }
     }
     if (selected < 0) {
-        throw VulkanUnavailable("No Vulkan 1.1 compute device matches the requested index");
+        if (deviceIndex >= 0) {
+            throw VulkanUnavailable("No Vulkan 1.1 compute device at index " + std::to_string(deviceIndex));
+        }
+        throw VulkanUnavailable("No Vulkan 1.1 compute device available");
     }
     state->physical = devices[selected];
     state->properties = state->physical.getProperties();

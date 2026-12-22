@@ -1,7 +1,5 @@
 #pragma once
 
-#if defined(LIBCBCT_WITH_VULKAN)
-
 #include <memory>
 #include <string_view>
 #include <type_traits>
@@ -39,5 +37,3 @@ private:
 };
 
 }  // namespace libcbct
-
-#endif

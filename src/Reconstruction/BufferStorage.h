@@ -27,14 +27,6 @@ public:
         return context_;
     }
 
-    virtual const void *hostDataConst() const noexcept {
-        return nullptr;
-    }
-
-    virtual void *hostData() noexcept {
-        return nullptr;
-    }
-
 protected:
     BufferStorage(ExecutionContext context, std::size_t sizeBytes)
         : context_(std::move(context))

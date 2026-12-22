@@ -7,6 +7,10 @@ target_compile_definitions(cbct_reference_tests PRIVATE LIBCBCT_STATIC)
 target_link_libraries(cbct_reference_tests PRIVATE GTest::gtest_main)
 gtest_discover_tests(cbct_reference_tests DISCOVERY_MODE PRE_TEST)
 
+if (LIBCBCT_REFERENCE_ONLY)
+  return()
+endif()
+
 # Exercise header-only diagnostics with assertions enabled even in Release.
 add_executable(cbct_logging_tests test_logging.cpp)
 target_include_directories(cbct_logging_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -28,9 +32,9 @@ add_executable(cbct_tests
   test_normalization.cpp
   test_progress.cpp
   test_projection_sequence.cpp
-  test_fdk.cpp
+  test_fdk_vulkan.cpp
   test_fdk_contracts.cpp
-  test_cpu_operators.cpp
+  test_vulkan_operators.cpp
   test_vec.cpp
   contracts/vec_constexpr_constructors.cpp
   contracts/vec_constexpr_arithmetic.cpp
@@ -46,59 +50,26 @@ add_executable(cbct_tests
 target_include_directories(cbct_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(cbct_tests PRIVATE ${LIBCBCT} GTest::gtest_main opencv_core opencv_imgcodecs)
 
-# Opt-in measurement tool; timing is intentionally not a pass/fail unit test.
-add_executable(cbct_fdk_cpu_benchmark EXCLUDE_FROM_ALL benchmark_fdk_cpu.cpp)
-target_link_libraries(cbct_fdk_cpu_benchmark PRIVATE ${LIBCBCT})
-
 # A consumer's lower requested standard must be raised by cbct's public requirements.
 add_executable(cbct_public_headers_test test_public_headers.cpp)
 set_target_properties(cbct_public_headers_test PROPERTIES
   CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_link_libraries(cbct_public_headers_test PRIVATE ${LIBCBCT})
 add_test(NAME PublicHeaders.Cxx20Consumer COMMAND cbct_public_headers_test)
+set_tests_properties(PublicHeaders.Cxx20Consumer PROPERTIES SKIP_RETURN_CODE 77)
 
-if (LIBCBCT_WITH_CUDA)
-  target_sources(cbct_tests PRIVATE test_cuda_ptx.cpp test_fdk_cuda.cpp)
-  target_link_libraries(cbct_tests PRIVATE CUDA::cuda_driver)
-  add_dependencies(cbct_tests ${LIBCBCT_EXE})
-  target_compile_definitions(cbct_tests PRIVATE
-    LIBCBCT_SLANG_KERNEL_DIR="${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}")
-  add_test(NAME BackendCli.Cuda
-    COMMAND ${CMAKE_COMMAND} -DCBCT_EXE=$<TARGET_FILE:${LIBCBCT_EXE}>
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_backend.cmake")
-endif()
-
-# PRE_TEST: list tests when ctest runs, not at build time (the DLLs may not be on PATH while building)
+target_compile_definitions(cbct_tests PRIVATE LIBCBCT_SLANG_KERNEL_DIR="${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}")
 gtest_discover_tests(cbct_tests DISCOVERY_MODE PRE_TEST)
 
-if (LIBCBCT_WITH_VULKAN)
-  add_executable(cbct_fdk_gpu_benchmark EXCLUDE_FROM_ALL benchmark_fdk_gpu.cpp)
-  target_link_libraries(cbct_fdk_gpu_benchmark PRIVATE ${LIBCBCT})
-  target_compile_definitions(cbct_fdk_gpu_benchmark PRIVATE
-    LIBCBCT_SLANG_KERNEL_DIR="${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}")
+add_executable(cbct_fdk_gpu_benchmark EXCLUDE_FROM_ALL benchmark_fdk_gpu.cpp)
+target_link_libraries(cbct_fdk_gpu_benchmark PRIVATE ${LIBCBCT})
+target_compile_definitions(cbct_fdk_gpu_benchmark PRIVATE
+  LIBCBCT_SLANG_KERNEL_DIR="${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}")
 
-  add_dependencies(cbct_tests ${LIBCBCT_EXE})
-  # ICD overrides require the Vulkan loader; direct MoltenVK links do not use it.
-  if (NOT Vulkan_LIBRARY MATCHES "MoltenVK")
-    add_test(NAME BackendCli.AutoWithoutVulkanDriver
-      COMMAND ${CMAKE_COMMAND} -DCBCT_EXE=$<TARGET_FILE:${LIBCBCT_EXE}>
-              -P "${CMAKE_CURRENT_SOURCE_DIR}/check_backend_auto.cmake")
-  endif()
-  add_executable(cbct_vulkan_tests test_vulkan.cpp test_vulkan_compute.cpp)
-  target_link_libraries(cbct_vulkan_tests PRIVATE ${LIBCBCT} cbct_vma GTest::gtest_main)
-  gtest_discover_tests(cbct_vulkan_tests DISCOVERY_MODE PRE_TEST)
-  target_sources(cbct_tests PRIVATE test_fdk_vulkan.cpp test_vulkan_operators.cpp)
-  target_compile_definitions(cbct_tests PRIVATE
-    LIBCBCT_SLANG_KERNEL_DIR="${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}")
-endif()
+add_executable(cbct_vulkan_tests test_vulkan.cpp test_vulkan_compute.cpp)
+target_link_libraries(cbct_vulkan_tests PRIVATE ${LIBCBCT} cbct_vma GTest::gtest_main)
+gtest_discover_tests(cbct_vulkan_tests DISCOVERY_MODE PRE_TEST)
 
-if (LIBCBCT_WITH_SLANG)
-  add_executable(cbct_slang_kernel_tests test_slang_kernels.cpp test_slang_layout.cpp)
-  add_dependencies(cbct_slang_kernel_tests cbct_slang_cpu_kernels cbct_slang_kernels)
-  target_include_directories(cbct_slang_kernel_tests PRIVATE "${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}"
-    "${PROJECT_SOURCE_DIR}/submodules/jsonhpp/include")
-  target_compile_definitions(cbct_slang_kernel_tests PRIVATE
-    LIBCBCT_SLANG_KERNEL_DIR="${LIBCBCT_SLANG_KERNEL_OUTPUT_DIR}")
-  target_link_libraries(cbct_slang_kernel_tests PRIVATE ${LIBCBCT} GTest::gtest_main)
-  gtest_discover_tests(cbct_slang_kernel_tests DISCOVERY_MODE PRE_TEST)
-endif()
+add_test(NAME BackendCli.Diagnostics
+  COMMAND ${CMAKE_COMMAND} "-DCBCT_EXE=$<TARGET_FILE:${LIBCBCT_EXE}>" "-DVULKAN_LIB=${Vulkan_LIBRARY}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake")

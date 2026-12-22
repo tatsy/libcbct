@@ -8,7 +8,7 @@ the product library. [M1 measurements](../docs/benchmarks/vulkan-fdk-baseline.md
 include the fixed inputs, end-to-end errors and the opt-in benchmark command.
 
 With a Release Vulkan test build, run the operator tests separately from
-the legacy reconstruction. Check the GoogleTest summary for device skips.
+the complete FDK tests. Check the GoogleTest summary for device skips.
 
 ```sh
 cmake --build build/vulkan --config Release --target cbct_reference_tests cbct_tests --parallel
@@ -56,18 +56,15 @@ for the host result and driver. It checks all output values for finiteness
 and compares the middle two rows of every slice to the independent reference.
 The two volumes are reconstructed sequentially. No large test runs in CTest.
 
-## FDK operator migration baseline
+## FDK numerical contracts
 
-`test_fdk_contracts.cpp` runs the numerical contracts on both the preserved
-`FeldkampCpu` and the new `Feldkamp(Backend::Cpu)` implementation. Run it with:
+Run the Vulkan public API and sampling checks with
 
 ```sh
-cmake --build build/cpu --config Release --parallel
-ctest --test-dir build/cpu -C Release -R 'FdkContracts|FdkSamplingContracts' --output-on-failure
+ctest --test-dir build/vulkan -C Release -R 'FdkContracts|FdkSamplingContracts' --output-on-failure
 ```
 
-The tests call the production APIs (`FeldkampCpu`, `Feldkamp`, `makeRampResponse`,
-`makeCosineWeights`, and `bilerp`). `FdkReference.h` supplies a small double-precision
+`FdkReference.h` supplies a small double-precision
 oracle based on direct spatial convolution and explicit geometric formulas. It
 does not call the production FFT, filter, projection, or interpolation helpers.
 Keep this oracle independent when the production implementation changes. Its
@@ -92,30 +89,14 @@ Both ramp filters are covered. The tests check:
 - Additive contributions with projection slots retained, including zero views
   after nonzero views, and repeat calls with changed dimensions and geometry.
 
-`test_cpu_operators.cpp` directly exercises padded-buffer overwrite, explicit
-backprojection into a nonzero destination, independent DFT and normalized FFT
-round trips (including SIMD tails), spectral multiplication, cropping,
-shape/alias/context validation before writes, owned-view lifetimes, borrowed input
-updates, and reuse of session buffers. `test_fdk.cpp` compares both filters on the
-established sphere phantom and checks physical attenuation as well as maximum
-absolute error below `1e-6`.
-
-```sh
-ctest --test-dir build/cpu -C Release -R 'CpuExecution|CpuWeightAndPad|CpuRealFft|CpuSpectralMultiply|CpuCrop|CpuProjectionFilterTest|CpuFdkBackprojection|FeldkampInput|OperatorRecipe' --output-on-failure
-```
-
-The opt-in `cbct_fdk_cpu_benchmark` target compares complete reconstructions and
-ordinary C++ allocation requests without adding timing thresholds to CTest.
-See [measurement instructions and results](../docs/benchmarks/cpu-operator-transition.md).
-
 ## Utility test workflow
 
-Build the normal test targets, then run CTest (replace `build/cpu` with your
+Build the normal test targets, then run CTest (replace `build/vulkan` with your
 configured build directory):
 
 ```sh
-cmake --build build/cpu --config Release
-ctest --test-dir build/cpu -C Release --output-on-failure
+cmake --build build/vulkan --config Release
+ctest --test-dir build/vulkan -C Release --output-on-failure
 ```
 
 The `cbct_tests` target compiles the API contracts in `contracts/`. A failed
@@ -127,8 +108,8 @@ For Windows, use the project's test preset to inherit its DLL search path.
 Run an individual group while implementing a fix:
 
 ```sh
-ctest --test-dir build/cpu -C Release -R '^VectorGeometry' --output-on-failure
-ctest --test-dir build/cpu -C Release -R 'CheckedSize|ParseNumber|SettingsNumbers' --output-on-failure
+ctest --test-dir build/vulkan -C Release -R '^VectorGeometry' --output-on-failure
+ctest --test-dir build/vulkan -C Release -R 'CheckedSize|ParseNumber|SettingsNumbers' --output-on-failure
 ```
 
 ## Utility API contracts

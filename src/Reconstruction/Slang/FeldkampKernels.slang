@@ -1,5 +1,4 @@
-// FDK compute kernels shared by CUDA/PTX and SPIR-V targets.
-// Host-side FFT planning, normalization, and projection ordering stay unchanged.
+// FDK compute kernels for Vulkan.
 
 struct FdkGeometry {
     int2 detSize;
@@ -27,13 +26,9 @@ struct FilterParameters {
 
 struct BackProjectionParameters {
     StructuredBuffer<float> filtered;
-#if defined(LIBCBCT_VOLUME_BLOCKS)
     RWStructuredBuffer<float> volume[LIBCBCT_VOLUME_BLOCKS];
     uint blockDepth;
     uint sliceStride;
-#else
-    RWStructuredBuffer<float> volume;
-#endif
     int detWidth;
     int detHeight;
     FdkGeometry geometry;
@@ -101,7 +96,6 @@ void applyFilterKernel(uint3 threadID : SV_DispatchThreadID, uniform FilterParam
         return;
     }
     int index = y * params.nFreq + k;
-    // float2 stores real and imaginary components, matching cufftComplex.
     float2 value = params.spectrum[index];
     value.x *= params.response[k];
     value.y *= params.response[k];
@@ -110,11 +104,7 @@ void applyFilterKernel(uint3 threadID : SV_DispatchThreadID, uniform FilterParam
 
 [shader("compute")]
 [numthreads(16, 16, 1)]
-#if defined(LIBCBCT_VOLUME_BLOCKS)
 void backProjectionBlocksKernel(uint3 threadID : SV_DispatchThreadID, uniform BackProjectionParameters params) {
-#else
-void backProjectionKernel(uint3 threadID : SV_DispatchThreadID, uniform BackProjectionParameters params) {
-#endif
     int3 voxel = int3(threadID);
     if (voxel.x >= params.geometry.volSize.x || voxel.y >= params.geometry.volSize.y ||
         voxel.z >= params.geometry.volSize.z) {
@@ -124,24 +114,11 @@ void backProjectionKernel(uint3 threadID : SV_DispatchThreadID, uniform BackProj
     if (uvw.x >= 0.0f && uvw.y >= 0.0f && uvw.x < params.detWidth && uvw.y < params.detHeight) {
         float value = bilinearSample(params.filtered, params.detWidth, params.detHeight,
                                      uvw.x - 0.5f, uvw.y - 0.5f);
-#if defined(LIBCBCT_VOLUME_BLOCKS)
         // Z is uniform across the 16 x 16 x 1 workgroup. Only the memory
         // address is block-local, projection geometry uses the global voxel.
         uint block = threadID.z / params.blockDepth;
         uint index = (threadID.z % params.blockDepth) * params.sliceStride
                    + threadID.y * uint(params.geometry.volSize.x) + threadID.x;
         params.volume[block][index] += value * uvw.z * params.scale;
-#else
-        // Vulkan storage-buffer ranges are checked by the host before dispatch.
-#if defined(LIBCBCT_VULKAN_32BIT_INDEXING)
-        uint index = (uint(voxel.z) * uint(params.geometry.volSize.y) + uint(voxel.y)) *
-                     uint(params.geometry.volSize.x) + uint(voxel.x);
-#else
-        // Preserve CUDA's size_t arithmetic for large volumes.
-        uint64_t index = (uint64_t(voxel.z) * uint64_t(params.geometry.volSize.y) + uint64_t(voxel.y)) *
-                         uint64_t(params.geometry.volSize.x) + uint64_t(voxel.x);
-#endif
-        params.volume[index] += value * uvw.z * params.scale;
-#endif
     }
 }

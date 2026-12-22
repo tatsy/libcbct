@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "Common/Constants.h"
@@ -98,11 +99,18 @@ inline double meanInsideSphere(const Volume<T> &vol, const PhantomSetup &s, cons
     return sum / count;
 }
 
-inline double maxAbsDiff(const VolumeF32 &a, const VolumeF32 &b) {
-    const size_t n = a.size<0>() * a.size<1>() * a.size<2>();
+template <typename T, typename U>
+inline double maxAbsDiff(const Volume<T> &a, const Volume<U> &b) {
+    if (a.template size<0>() != b.template size<0>() || a.template size<1>() != b.template size<1>()
+        || a.template size<2>() != b.template size<2>()) {
+        throw std::runtime_error("Volume shape mismatch");
+    }
+    const auto n = a.numel();
     double m = 0.0;
     for (size_t i = 0; i < n; i++) {
-        m = std::max(m, (double)std::fabs(a.ptr()[i] - b.ptr()[i]));
+        const auto error = std::abs(static_cast<double>(a.ptr()[i]) - b.ptr()[i]);
+        if (!std::isfinite(error)) throw std::runtime_error("Non-finite volume comparison");
+        m = std::max(m, error);
     }
     return m;
 }

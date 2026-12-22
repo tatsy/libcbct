@@ -14,12 +14,6 @@
 #include <charconv>
 #include <type_traits>
 
-#ifdef __CUDACC__
-#define __both__ __host__ __device__
-#else
-#define __both__
-#endif
-
 namespace libcbct {
 
 // Default vector type template
@@ -75,7 +69,7 @@ struct BinaryOpResultType<double, unsigned int> {
 };
 
 template <std::integral T>
-inline __both__ T divRoundUp(T a, T b) {
+inline T divRoundUp(T a, T b) {
     return a / b + (((a % b) != 0) ? ((a ^ b) > 0) : 0);
 }
 
@@ -88,53 +82,29 @@ struct vec_t<T, 2> {
     enum { dims = 2 };
     typedef T scalar_t;
 
-    inline __both__ constexpr vec_t()
+    inline constexpr vec_t()
         : x{}
         , y{} {
     }
 
-    inline __both__ constexpr vec_t(const T &t)
+    inline constexpr vec_t(const T &t)
         : x(t)
         , y(t) {
     }
-    inline __both__ constexpr vec_t(const T &x, const T &y)
+    inline constexpr vec_t(const T &x, const T &y)
         : x(x)
         , y(y) {
     }
 
-#ifdef __CUDACC__
-    inline __both__ constexpr vec_t(const float2 &v)
-        : x(v.x)
-        , y(v.y) {
-    }
-    inline __both__ constexpr vec_t(const int2 &v)
-        : x(v.x)
-        , y(v.y) {
-    }
-    inline __both__ constexpr vec_t(const uint2 &v)
-        : x(v.x)
-        , y(v.y) {
-    }
-    inline __both__ operator float2() const {
-        return make_float2(x, y);
-    }
-    inline __both__ operator int2() const {
-        return make_int2(x, y);
-    }
-    inline __both__ operator uint2() const {
-        return make_uint2(x, y);
-    }
-#endif
-
-    inline __both__ vec_t<T, 2> &operator=(const vec_t<T, 2> &other) = default;
+    inline vec_t<T, 2> &operator=(const vec_t<T, 2> &other) = default;
 
     template <typename Other>
-    inline __both__ explicit constexpr vec_t(const vec_t<Other, 2> &other)
+    inline explicit constexpr vec_t(const vec_t<Other, 2> &other)
         : x((T)other.x)
         , y((T)other.y) {
     }
 
-    inline __both__ constexpr T &operator[](size_t dim) {
+    inline constexpr T &operator[](size_t dim) {
         switch (dim) {
         case 0:
             return x;
@@ -143,7 +113,7 @@ struct vec_t<T, 2> {
         }
     }
 
-    inline __both__ constexpr const T &operator[](size_t dim) const {
+    inline constexpr const T &operator[](size_t dim) const {
         switch (dim) {
         case 0:
             return x;
@@ -164,60 +134,33 @@ struct vec_t<T, 3> {
     enum { dims = 3 };
     typedef T scalar_t;
 
-    inline __both__ constexpr vec_t()
+    inline constexpr vec_t()
         : x{}
         , y{}
         , z{} {
     }
 
-    inline __both__ constexpr vec_t(const T &t)
+    inline constexpr vec_t(const T &t)
         : x(t)
         , y(t)
         , z(t) {
     }
-    inline __both__ constexpr vec_t(const T &x, const T &y, const T &z)
+    inline constexpr vec_t(const T &x, const T &y, const T &z)
         : x(x)
         , y(y)
         , z(z) {
     }
 
-#ifdef __CUDACC__
-    inline __both__ constexpr vec_t(const float3 &v)
-        : x(v.x)
-        , y(v.y)
-        , z(v.z) {
-    }
-    inline __both__ constexpr vec_t(const int3 &v)
-        : x(v.x)
-        , y(v.y)
-        , z(v.z) {
-    }
-    inline __both__ constexpr vec_t(const uint3 &v)
-        : x(v.x)
-        , y(v.y)
-        , z(v.z) {
-    }
-    inline __both__ operator float3() const {
-        return make_float3(x, y, z);
-    }
-    inline __both__ operator int3() const {
-        return make_int3(x, y, z);
-    }
-    inline __both__ operator uint3() const {
-        return make_uint3(x, y, z);
-    }
-#endif
-
-    inline __both__ vec_t &operator=(const vec_t &other) = default;
+    inline vec_t &operator=(const vec_t &other) = default;
 
     template <typename Other>
-    inline __both__ explicit constexpr vec_t(const vec_t<Other, 3> &other)
+    inline explicit constexpr vec_t(const vec_t<Other, 3> &other)
         : x((T)other.x)
         , y((T)other.y)
         , z((T)other.z) {
     }
 
-    inline __both__ constexpr T &operator[](size_t dim) {
+    inline constexpr T &operator[](size_t dim) {
         switch (dim) {
         case 0:
             return x;
@@ -228,7 +171,7 @@ struct vec_t<T, 3> {
         }
     }
 
-    inline __both__ constexpr const T &operator[](size_t dim) const {
+    inline constexpr const T &operator[](size_t dim) const {
         switch (dim) {
         case 0:
             return x;
@@ -251,72 +194,42 @@ struct vec_t<T, 4> {
     enum { dims = 4 };
     typedef T scalar_t;
 
-    inline __both__ constexpr vec_t()
+    inline constexpr vec_t()
         : x{}
         , y{}
         , z{}
         , w{} {
     }
-    inline __both__ constexpr vec_t(const T &t)
+    inline constexpr vec_t(const T &t)
         : x(t)
         , y(t)
         , z(t)
         , w(t) {
     }
-    inline __both__ constexpr vec_t(const T &x, const T &y, const T &z, const T &w)
+    inline constexpr vec_t(const T &x, const T &y, const T &z, const T &w)
         : x(x)
         , y(y)
         , z(z)
         , w(w) {
     }
-    inline __both__ constexpr vec_t(const vec_t<T, 3> &v, const T &w)
+    inline constexpr vec_t(const vec_t<T, 3> &v, const T &w)
         : x(v.x)
         , y(v.y)
         , z(v.z)
         , w(w) {
     }
 
-#ifdef __CUDACC__
-    inline __both__ constexpr vec_t(const float4 &v)
-        : x(v.x)
-        , y(v.y)
-        , z(v.z)
-        , w(v.w) {
-    }
-    inline __both__ constexpr vec_t(const int4 &v)
-        : x(v.x)
-        , y(v.y)
-        , z(v.z)
-        , w(v.w) {
-    }
-    inline __both__ constexpr vec_t(const uint4 &v)
-        : x(v.x)
-        , y(v.y)
-        , z(v.z)
-        , w(v.w) {
-    }
-    inline __both__ operator float4() const {
-        return make_float4(x, y, z, w);
-    }
-    inline __both__ operator int4() const {
-        return make_int4(x, y, z, w);
-    }
-    inline __both__ operator uint4() const {
-        return make_uint4(x, y, z, w);
-    }
-#endif
-
-    inline __both__ vec_t &operator=(const vec_t &other) = default;
+    inline vec_t &operator=(const vec_t &other) = default;
 
     template <typename Other>
-    inline __both__ explicit constexpr vec_t(const vec_t<Other, 4> &other)
+    inline explicit constexpr vec_t(const vec_t<Other, 4> &other)
         : x((T)other.x)
         , y((T)other.y)
         , z((T)other.z)
         , w((T)other.w) {
     }
 
-    inline __both__ constexpr T &operator[](size_t dim) {
+    inline constexpr T &operator[](size_t dim) {
         switch (dim) {
         case 0:
             return x;
@@ -329,7 +242,7 @@ struct vec_t<T, 4> {
         }
     }
 
-    inline __both__ constexpr const T &operator[](size_t dim) const {
+    inline constexpr const T &operator[](size_t dim) const {
         switch (dim) {
         case 0:
             return x;
@@ -387,19 +300,19 @@ static_assert(alignof(libcbct::vec4f) == alignof(float));
 // -------------------------------------------------------
 
 template <typename T>
-inline __both__ T clamp(const T &val, const T &lo, const T &hi) {
+inline T clamp(const T &val, const T &lo, const T &hi) {
     using std::max;
     using std::min;
     return min(hi, max(lo, val));
 }
 
 template <typename T>
-inline __both__ T clamp(const T &val, const T &hi) {
+inline T clamp(const T &val, const T &hi) {
     return clamp(val, (T)0, hi);
 }
 
 template <std::floating_point T, int N>
-inline __both__ vec_t<T, N> rcp(const vec_t<T, N> &v) {
+inline vec_t<T, N> rcp(const vec_t<T, N> &v) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = T(1.0) / v[i];
@@ -408,7 +321,7 @@ inline __both__ vec_t<T, N> rcp(const vec_t<T, N> &v) {
 }
 
 template <std::floating_point T, int N>
-inline __both__ vec_t<T, N> sin(const vec_t<T, N> &v) {
+inline vec_t<T, N> sin(const vec_t<T, N> &v) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = std::sin(v[i]);
@@ -417,7 +330,7 @@ inline __both__ vec_t<T, N> sin(const vec_t<T, N> &v) {
 }
 
 template <std::floating_point T, int N>
-inline __both__ vec_t<T, N> cos(const vec_t<T, N> &v) {
+inline vec_t<T, N> cos(const vec_t<T, N> &v) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = std::cos(v[i]);
@@ -426,7 +339,7 @@ inline __both__ vec_t<T, N> cos(const vec_t<T, N> &v) {
 }
 
 template <std::floating_point T, int N>
-inline __both__ vec_t<T, N> tan(const vec_t<T, N> &v) {
+inline vec_t<T, N> tan(const vec_t<T, N> &v) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = std::tan(v[i]);
@@ -435,7 +348,7 @@ inline __both__ vec_t<T, N> tan(const vec_t<T, N> &v) {
 }
 
 template <std::floating_point T, int N>
-inline __both__ vec_t<T, N> sqrt(const vec_t<T, N> &v) {
+inline vec_t<T, N> sqrt(const vec_t<T, N> &v) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = std::sqrt(v[i]);
@@ -444,7 +357,7 @@ inline __both__ vec_t<T, N> sqrt(const vec_t<T, N> &v) {
 }
 
 template <std::floating_point T, int N>
-inline __both__ vec_t<T, N> saturate(const vec_t<T, N> &v) {
+inline vec_t<T, N> saturate(const vec_t<T, N> &v) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = clamp(v[i], T(0.0), T(1.0));
@@ -453,7 +366,7 @@ inline __both__ vec_t<T, N> saturate(const vec_t<T, N> &v) {
 }
 
 template <typename T, int N>
-inline __both__ vec_t<T, N> abs(const vec_t<T, N> &v) {
+inline vec_t<T, N> abs(const vec_t<T, N> &v) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = std::abs(v[i]);
@@ -467,7 +380,7 @@ inline __both__ vec_t<T, N> abs(const vec_t<T, N> &v) {
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ vec_t<T, N> min(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline vec_t<T, N> min(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = std::min(a[i], b[i]);
@@ -477,7 +390,7 @@ inline __both__ vec_t<T, N> min(const vec_t<T, N> &a, const vec_t<T, N> &b) {
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ vec_t<T, N> max(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline vec_t<T, N> max(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = std::max(a[i], b[i]);
@@ -487,7 +400,7 @@ inline __both__ vec_t<T, N> max(const vec_t<T, N> &a, const vec_t<T, N> &b) {
 
 template <std::integral T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ vec_t<T, N> divRoundUp(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline vec_t<T, N> divRoundUp(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = libcbct::divRoundUp(a[i], b[i]);
@@ -501,7 +414,7 @@ inline __both__ vec_t<T, N> divRoundUp(const vec_t<T, N> &a, const vec_t<T, N> &
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ constexpr vec_t<T, N> operator-(const vec_t<T, N> &v) {
+inline constexpr vec_t<T, N> operator-(const vec_t<T, N> &v) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = -v[i];
@@ -515,7 +428,7 @@ inline __both__ constexpr vec_t<T, N> operator-(const vec_t<T, N> &v) {
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ constexpr vec_t<T, N> operator+(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline constexpr vec_t<T, N> operator+(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = a[i] + b[i];
@@ -525,7 +438,7 @@ inline __both__ constexpr vec_t<T, N> operator+(const vec_t<T, N> &a, const vec_
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ auto operator+(const vec_t<T, N> &v, S scalar) {
+inline auto operator+(const vec_t<T, N> &v, S scalar) {
     using R = typename BinaryOpResultType<T, S>::type;
     vec_t<R, N> result;
     for (int i = 0; i < N; ++i) {
@@ -536,13 +449,13 @@ inline __both__ auto operator+(const vec_t<T, N> &v, S scalar) {
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ auto operator+(S scalar, const vec_t<T, N> &v) {
+inline auto operator+(S scalar, const vec_t<T, N> &v) {
     return v + scalar;
 }
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ constexpr vec_t<T, N> operator-(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline constexpr vec_t<T, N> operator-(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = a[i] - b[i];
@@ -552,21 +465,21 @@ inline __both__ constexpr vec_t<T, N> operator-(const vec_t<T, N> &a, const vec_
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ auto operator-(const vec_t<T, N> &v, S scalar) {
+inline auto operator-(const vec_t<T, N> &v, S scalar) {
     using R = typename BinaryOpResultType<T, S>::type;
     return vec_t<R, N>(v) - vec_t<R, N>(static_cast<R>(scalar));
 }
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ auto operator-(S scalar, const vec_t<T, N> &v) {
+inline auto operator-(S scalar, const vec_t<T, N> &v) {
     using R = typename BinaryOpResultType<T, S>::type;
     return vec_t<R, N>(static_cast<R>(scalar)) - vec_t<R, N>(v);
 }
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ constexpr vec_t<T, N> operator*(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline constexpr vec_t<T, N> operator*(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = a[i] * b[i];
@@ -576,20 +489,20 @@ inline __both__ constexpr vec_t<T, N> operator*(const vec_t<T, N> &a, const vec_
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ auto operator*(const vec_t<T, N> &v, S scalar) {
+inline auto operator*(const vec_t<T, N> &v, S scalar) {
     using R = typename BinaryOpResultType<T, S>::type;
     return vec_t<R, N>(v) * vec_t<R, N>(static_cast<R>(scalar));
 }
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ auto operator*(S scalar, const vec_t<T, N> &v) {
+inline auto operator*(S scalar, const vec_t<T, N> &v) {
     return v * scalar;
 }
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ constexpr vec_t<T, N> operator/(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline constexpr vec_t<T, N> operator/(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     vec_t<T, N> result;
     for (int i = 0; i < N; ++i) {
         result[i] = a[i] / b[i];
@@ -599,14 +512,14 @@ inline __both__ constexpr vec_t<T, N> operator/(const vec_t<T, N> &a, const vec_
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ auto operator/(const vec_t<T, N> &v, S scalar) {
+inline auto operator/(const vec_t<T, N> &v, S scalar) {
     using R = typename BinaryOpResultType<T, S>::type;
     return vec_t<R, N>(v) / vec_t<R, N>(static_cast<R>(scalar));
 }
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ auto operator/(S scalar, const vec_t<T, N> &v) {
+inline auto operator/(S scalar, const vec_t<T, N> &v) {
     using R = typename BinaryOpResultType<T, S>::type;
     return vec_t<R, N>(static_cast<R>(scalar)) / vec_t<R, N>(v);
 }
@@ -617,7 +530,7 @@ inline __both__ auto operator/(S scalar, const vec_t<T, N> &v) {
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ constexpr bool operator==(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline constexpr bool operator==(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     for (int i = 0; i < N; ++i) {
         if (a[i] != b[i]) {
             return false;
@@ -628,7 +541,7 @@ inline __both__ constexpr bool operator==(const vec_t<T, N> &a, const vec_t<T, N
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ constexpr bool operator!=(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline constexpr bool operator!=(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     return !(a == b);
 }
 
@@ -638,14 +551,14 @@ inline __both__ constexpr bool operator!=(const vec_t<T, N> &a, const vec_t<T, N
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ vec_t<T, N> &operator+=(vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline vec_t<T, N> &operator+=(vec_t<T, N> &a, const vec_t<T, N> &b) {
     a = a + b;
     return a;
 }
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ vec_t<T, N> &operator+=(vec_t<T, N> &a, S scalar) {
+inline vec_t<T, N> &operator+=(vec_t<T, N> &a, S scalar) {
     for (int i = 0; i < N; ++i) {
         a[i] += scalar;
     }
@@ -654,14 +567,14 @@ inline __both__ vec_t<T, N> &operator+=(vec_t<T, N> &a, S scalar) {
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ vec_t<T, N> &operator-=(vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline vec_t<T, N> &operator-=(vec_t<T, N> &a, const vec_t<T, N> &b) {
     a = a - b;
     return a;
 }
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ vec_t<T, N> &operator-=(vec_t<T, N> &a, S scalar) {
+inline vec_t<T, N> &operator-=(vec_t<T, N> &a, S scalar) {
     for (int i = 0; i < N; ++i) {
         a[i] -= scalar;
     }
@@ -670,14 +583,14 @@ inline __both__ vec_t<T, N> &operator-=(vec_t<T, N> &a, S scalar) {
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ vec_t<T, N> &operator*=(vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline vec_t<T, N> &operator*=(vec_t<T, N> &a, const vec_t<T, N> &b) {
     a = a * b;
     return a;
 }
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ vec_t<T, N> &operator*=(vec_t<T, N> &a, S scalar) {
+inline vec_t<T, N> &operator*=(vec_t<T, N> &a, S scalar) {
     for (int i = 0; i < N; ++i) {
         a[i] *= scalar;
     }
@@ -686,14 +599,14 @@ inline __both__ vec_t<T, N> &operator*=(vec_t<T, N> &a, S scalar) {
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ vec_t<T, N> &operator/=(vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline vec_t<T, N> &operator/=(vec_t<T, N> &a, const vec_t<T, N> &b) {
     a = a / b;
     return a;
 }
 
 template <typename T, int N, typename S>
     requires(N >= 2 && N <= 4 && std::is_arithmetic_v<S>)
-inline __both__ vec_t<T, N> &operator/=(vec_t<T, N> &a, S scalar) {
+inline vec_t<T, N> &operator/=(vec_t<T, N> &a, S scalar) {
     for (int i = 0; i < N; ++i) {
         a[i] /= scalar;
     }
@@ -706,13 +619,13 @@ inline __both__ vec_t<T, N> &operator/=(vec_t<T, N> &a, S scalar) {
 
 template <std::floating_point T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ T length(const vec_t<T, N> &v) {
+inline T length(const vec_t<T, N> &v) {
     return std::sqrt(dot(v, v));
 }
 
 template <typename T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ T dot(const vec_t<T, N> &a, const vec_t<T, N> &b) {
+inline T dot(const vec_t<T, N> &a, const vec_t<T, N> &b) {
     T result = a[0] * b[0];
     for (int i = 1; i < N; ++i) {
         result += a[i] * b[i];
@@ -721,13 +634,13 @@ inline __both__ T dot(const vec_t<T, N> &a, const vec_t<T, N> &b) {
 }
 
 template <typename T>
-inline __both__ vec_t<T, 3> cross(const vec_t<T, 3> &a, const vec_t<T, 3> &b) {
+inline vec_t<T, 3> cross(const vec_t<T, 3> &a, const vec_t<T, 3> &b) {
     return vec_t<T, 3>(a.y * b.z - b.y * a.z, a.z * b.x - b.z * a.x, a.x * b.y - b.x * a.y);
 }
 
 template <std::floating_point T, int N>
     requires(N >= 2 && N <= 4)
-inline __both__ vec_t<T, N> normalize(const vec_t<T, N> &v) {
+inline vec_t<T, N> normalize(const vec_t<T, N> &v) {
     return v / length(v);
 }
 

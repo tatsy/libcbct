@@ -1,61 +1,47 @@
 #include "Feldkamp.h"
 
-#include <string>
+#include <mutex>
+#include <utility>
 
-#include "CpuOperators.h"
-#include "detail/FdkRecipe.h"
+#include "VulkanOperators.h"
 #include "detail/FdkValidation.h"
 
 namespace libcbct {
-namespace {
 
-void validateBackend(Backend backend) {
-    if (backend != Backend::Cpu && backend != Backend::Cuda && backend != Backend::Vulkan) {
-        throw InvalidArgument("Unknown execution backend");
+struct Feldkamp::State {
+    explicit State(FeldkampOptions options)
+        : filter(options.filter)
+        , session(std::move(options.kernelDirectory), options.deviceIndex) {
     }
+
+    RampFilter filter;
+    VulkanExecutionSession session;
+    std::mutex mutex;
+};
+
+Feldkamp::Feldkamp(RampFilter filter)
+    : Feldkamp(FeldkampOptions{ filter, {}, -1 }) {
 }
 
-void requireCpu(Backend backend, const char *operation) {
-    validateBackend(backend);
-    if (backend != Backend::Cpu) {
-        throw InvalidArgument(std::string(operation) + " operator is unavailable for the requested backend; "
-                              "operator-based Feldkamp currently supports CPU only");
+Feldkamp::Feldkamp(FeldkampOptions options) {
+    detail::validateRampFilter(options.filter);
+    if (options.kernelDirectory.empty()) {
+        options.kernelDirectory = LIBCBCT_SLANG_KERNEL_DIR;
     }
+    state_ = std::make_shared<State>(std::move(options));
 }
 
-}  // namespace
-
-Feldkamp::Feldkamp(Backend backend, RampFilter filter)
-    : Feldkamp(FeldkampOptions{ backend, filter, {}, {}, {} }) {
-}
-
-Feldkamp::Feldkamp(FeldkampOptions options)
-    : options_(options) {
-    validateBackend(options_.backend);
-    detail::validateRampFilter(options_.filter);
-    requireCpu(options_.weightBackend.value_or(options_.backend), "WeightAndPad");
-    requireCpu(options_.filterBackend.value_or(options_.backend), "ProjectionFilter");
-    requireCpu(options_.backprojectionBackend.value_or(options_.backend), "FdkBackprojection");
+const VulkanDeviceInfo &Feldkamp::deviceInfo() const {
+    return state_->session.deviceInfo();
 }
 
 VolumeF32 Feldkamp::reconstruct(const VolumeF32 &sinogram, const Geometry &geometry) const {
-    const auto paddedWidth = detail::validateFdkGeometry(geometry);
-    const auto width = static_cast<std::size_t>(geometry.detSize.x);
-    const auto height = static_cast<std::size_t>(geometry.detSize.y);
-    detail::validateFdkSinogram(sinogram, geometry);
+    return reconstruct(sinogram, geometry, nullptr);
+}
 
-    // Backend/resource setup is outside the shared recipe. Borrow host input and
-    // output so CPU reconstruction needs no projection or volume transfers.
-    CpuExecutionSession session;
-    CpuWeightAndPad weight(session, geometry);
-    CpuProjectionFilter filter(session, geometry, options_.filter);
-    CpuFdkBackprojection backprojection(session, geometry);
-    auto padded = session.allocate<float>(std::array{ paddedWidth, height });
-    auto filtered = session.allocate<float>(std::array{ width, height });
-    VolumeF32 volume(geometry.volSize.x, geometry.volSize.y, geometry.volSize.z);
-    detail::executeFdk(session.makeView(sinogram), padded, filtered, session.makeView(volume), weight, filter,
-                       backprojection);
-    return volume;
+VolumeF32 Feldkamp::reconstruct(const VolumeF32 &sinogram, const Geometry &geometry, VulkanFdkStatistics *report) const {
+    std::lock_guard lock(state_->mutex);
+    return state_->session.reconstructFdk(sinogram, geometry, state_->filter, report);
 }
 
 }  // namespace libcbct

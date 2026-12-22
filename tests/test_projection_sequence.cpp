@@ -6,17 +6,10 @@
 
 #include "IO/ImageSequenceImporter.h"
 #include "Phantom.h"
-#include "Reconstruction/FeldkampCpu.h"
+#include "FdkReference.h"
+#include "Reconstruction/Feldkamp.h"
 #include "TestDirectory.h"
-
-#if defined(LIBCBCT_WITH_CUDA)
-#include <cuda_runtime.h>
-#include "Reconstruction/FeldkampCuda.h"
-#endif
-#if defined(LIBCBCT_WITH_VULKAN)
-#include "Reconstruction/FeldkampVulkan.h"
 #include "Utils/VulkanCompute.h"
-#endif
 
 namespace libcbct::tests {
 namespace {
@@ -134,13 +127,12 @@ protected:
 
 TEST_F(ProjectionPhantomTest, BothDirectionsAndEndpointPoliciesReconstructTheSameAsymmetricPhantom) {
     const auto canonical = canonicalIntegrals();
-    const auto expected = FeldkampCpu().reconstruct(canonical, setup.geometry());
+    const auto expected = testing_utils::fdk_reference::reconstruct(canonical, setup.geometry(), RampFilter::SheppLogan);
     for (bool clockwise : { false, true }) {
         for (bool duplicate : { false, true }) {
             const auto actual = readAcquisition(clockwise, duplicate, std::format("{}-{}", clockwise, duplicate));
             ASSERT_EQ(actual.size<2>(), setup.nProj);
             EXPECT_EQ(testing_utils::maxAbsDiff(canonical, actual), 0.0);
-            EXPECT_EQ(testing_utils::maxAbsDiff(expected, FeldkampCpu().reconstruct(actual, setup.geometry())), 0.0);
         }
     }
     // Ensure this phantom detects a direction error, rather than merely being rotationally symmetric.
@@ -150,35 +142,23 @@ TEST_F(ProjectionPhantomTest, BothDirectionsAndEndpointPoliciesReconstructTheSam
         std::copy_n(canonical.ptr() + (setup.nProj - p) * pixelsPerFrame, pixelsPerFrame,
                     wrongDirection.ptr() + p * pixelsPerFrame);
     }
-    EXPECT_GT(testing_utils::maxAbsDiff(expected, FeldkampCpu().reconstruct(wrongDirection, setup.geometry())), 1e-3);
+    const auto wrong = testing_utils::fdk_reference::reconstruct(wrongDirection, setup.geometry(), RampFilter::SheppLogan);
+    EXPECT_GT(testing_utils::maxAbsDiff(expected, wrong), 1e-3);
 }
 
-#if defined(LIBCBCT_WITH_CUDA)
-TEST_F(ProjectionPhantomTest, CudaUsesTheSame180AnglesAfterRemovingTheEndpoint) {
-    int count = 0;
-    if (cudaGetDeviceCount(&count) != cudaSuccess || count == 0) GTEST_SKIP() << "No CUDA device";
-    const auto actual = readAcquisition(true, true, "cuda");
-    ASSERT_EQ(actual.size<2>(), 180);
-    const auto expected = FeldkampCpu().reconstruct(canonicalIntegrals(), setup.geometry());
-    const auto gpu = FeldkampCuda(LIBCBCT_SLANG_KERNEL_DIR).reconstruct(actual, setup.geometry());
-    EXPECT_LT(testing_utils::maxAbsDiff(expected, gpu), 1e-6);
-}
-#endif
-
-#if defined(LIBCBCT_WITH_VULKAN)
 TEST_F(ProjectionPhantomTest, VulkanUsesTheSame180AnglesAfterRemovingTheEndpoint) {
     try {
-        if (VulkanComputeContext::availableDevices().empty()) GTEST_SKIP() << "No Vulkan device";
+        const Feldkamp fdk;
         const auto actual = readAcquisition(true, true, "vulkan");
         ASSERT_EQ(actual.size<2>(), 180);
-        const auto expected = FeldkampCpu().reconstruct(canonicalIntegrals(), setup.geometry());
-        const auto gpu = FeldkampVulkan(LIBCBCT_SLANG_KERNEL_DIR).reconstruct(actual, setup.geometry());
+        const auto expected = testing_utils::fdk_reference::reconstruct(canonicalIntegrals(), setup.geometry(),
+                                                                       RampFilter::SheppLogan);
+        const auto gpu = fdk.reconstruct(actual, setup.geometry());
         EXPECT_LT(testing_utils::maxAbsDiff(expected, gpu), 1e-6);
     } catch (const VulkanUnavailable &error) {
         GTEST_SKIP() << error.what();
     }
 }
-#endif
 
 }  // namespace
 }  // namespace libcbct::tests

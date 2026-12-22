@@ -9,6 +9,16 @@ on:
       - v*
 
 jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test the independent FP64 reference
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLIBCBCT_REFERENCE_ONLY=ON
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure --no-tests=error
+
   build:
     strategy:
       fail-fast: false
@@ -35,6 +45,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: true
+
+      - name: Install Vulkan SDK and Slang compiler
+        uses: jakoch/install-vulkan-sdk-action@a1ad645e5ad5074820eecac037d488aa236da65c # v1.8.2
+        with:
+          install_runtime: ${{ runner.os == 'Windows' }}
+          install_lavapipe: ${{ runner.os == 'Linux' }}
+          cache: true
 
       - name: Install GCC (macOS)
         if: ${{ runner.os == 'macOS' && matrix.compiler == 'gcc' }}
@@ -105,3 +122,8 @@ jobs:
           ctest --test-dir "${{ runner.workspace }}/build"
           -C Release
           --output-on-failure
+          --no-tests=error
+
+      - name: Require a working Vulkan reconstruction on Linux
+        if: runner.os == 'Linux'
+        run: '"${{ runner.workspace }}/build/bin/cbct_public_headers_test"'

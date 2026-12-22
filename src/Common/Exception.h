@@ -24,21 +24,6 @@ public:
     using Error::Error;
 };
 
-class CudaError : public Error {
-public:
-    CudaError(int code, const std::string &message)
-        : Error(message)
-        , code_(code) {
-    }
-
-    int code() const noexcept {
-        return code_;
-    }
-
-private:
-    int code_;
-};
-
 }  // namespace libcbct
 
 #endif  // LIBCBCT_EXCEPTION_H
