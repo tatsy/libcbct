@@ -28,8 +28,10 @@ Sinograms can exceed 16 blocks because each dispatch binds only its input plane.
 for lengths 2 through 1024, including constant and alternating rows.
 For each unnormalized component the allowed error is the larger of
 `1e-5` absolute and `1e-6` relative. The normalized round trip uses a
-`1e-6` absolute tolerance. A separate inverse test supplies nonzero
-imaginary parts at DC and Nyquist.
+`1e-6` absolute tolerance on the DFT fixtures. A longer round trip checks
+19 rows of signed samples in `[-1, 1]` at lengths 2048 through 16384 with
+a `2e-6` absolute bound. A separate inverse test supplies nonzero imaginary
+parts at DC and Nyquist.
 
 [SiddonReference.h](SiddonReference.h) intersects each source-to-detector
 segment with every voxel box in FP64. The independent reference target

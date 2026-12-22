@@ -59,6 +59,9 @@ float2 fftPhase(uint k, uint m) {
     float s, c;
     sincos(3.14159265358979323846f * float(index) / float(m), s, c);
     float2 phase = exchange ? float2(s, c) : float2(c, s);
+    // One Newton correction towards unit length limits gain drift from
+    // approximate sincos results over many consecutive butterflies.
+    phase += phase * (0.5f - 0.5f * dot(phase, phase));
     return float2(k > m / 2 ? -phase.x : phase.x, phase.y);
 }
 

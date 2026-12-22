@@ -5,6 +5,7 @@
 #include <complex>
 #include <format>
 #include <optional>
+#include <random>
 
 #include "Phantom.h"
 #include "FdkReference.h"
@@ -125,6 +126,37 @@ TEST_F(VulkanKernelTest, RealFftMatchesDftAndUnnormalizedRoundTrip) {
     }
     RecordProperty("max_bin_error", std::format("{:.9g}", maxBinError));
     RecordProperty("max_round_trip_error", std::format("{:.9g}", maxRoundTripError));
+}
+
+TEST_F(VulkanKernelTest, LongRealFftRowsPreserveUnitAmplitudeSignals) {
+    std::mt19937 generator(23452);
+    constexpr int rows = 19;
+    for (int n : { 2048, 4096, 8192, 16384 }) {
+        SCOPED_TRACE(n);
+        VulkanFftPlan fft(*context, LIBCBCT_SLANG_KERNEL_DIR, n, rows);
+        std::vector<float> signal(rows * n);
+        for (auto &x : signal) {
+            x = static_cast<float>(generator()) * 0x1p-31f - 1.0f;
+        }
+        const auto input = context->createBuffer(fft.workspaceBytes(), VulkanBufferMemory::Upload);
+        const auto work = context->createBuffer(fft.workspaceBytes());
+        const auto spectrum = context->createBuffer(fft.spectrumBytes());
+        const auto output = context->createBuffer(fft.workspaceBytes(), VulkanBufferMemory::Readback);
+        input.write(std::as_bytes(std::span(signal)));
+        auto batch = context->createBatch();
+        fft.r2c(batch, input, spectrum, work);
+        fft.c2r(batch, spectrum, output);
+        batch.submitAndWait();
+        std::vector<float> recovered(signal.size());
+        output.read(std::as_writable_bytes(std::span(recovered)));
+        double error = 0;
+        for (std::size_t i = 0; i < signal.size(); ++i) {
+            ASSERT_TRUE(std::isfinite(recovered[i]));
+            error = std::max(error, std::abs(double(recovered[i]) / n - signal[i]));
+        }
+        RecordProperty(std::format("max_error_{}", n), std::format("{:.9g}", error));
+        EXPECT_LT(error, 2e-6);
+    }
 }
 
 TEST_F(VulkanKernelTest, RealInverseIgnoresImaginaryEndpoints) {
