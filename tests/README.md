@@ -13,7 +13,7 @@ the complete FDK tests. Check the GoogleTest summary for device skips.
 ```sh
 cmake --build build/vulkan --config Release --target cbct_reference_tests cbct_tests --parallel
 build/vulkan/bin/cbct_reference_tests
-build/vulkan/bin/cbct_tests --gtest_filter='VulkanOperators.*' --gtest_output=json:vulkan-operators.json
+build/vulkan/bin/cbct_tests --gtest_filter='VulkanKernelTest.*:VulkanOperators.*' --gtest_output=json:vulkan-operators.json
 ```
 
 [test_vulkan_operators.cpp](test_vulkan_operators.cpp) forces small block depths
@@ -21,6 +21,27 @@ to exercise the same descriptor array as the single-block path. Tests check
 all 16 slots, an incomplete last block, rejection of a 17th volume block,
 unaligned logical planes, multiple descriptor pools and resource retention.
 Sinograms can exceed 16 blocks because each dispatch binds only its input plane.
+
+### Compact FFT and Siddon checks
+
+`VulkanKernelTest` compares the compact spectrum with a direct FP64 DFT
+for lengths 2 through 1024, including constant and alternating rows.
+For each unnormalized component the allowed error is the larger of
+`1e-5` absolute and `1e-6` relative. The normalized round trip uses a
+`1e-6` absolute tolerance. A separate inverse test supplies nonzero
+imaginary parts at DC and Nyquist.
+
+[SiddonReference.h](SiddonReference.h) intersects each source-to-detector
+segment with every voxel box in FP64. The independent reference target
+checks analytic paths. The Vulkan suite compares both directions with
+the reference on signed data at five angles, with unequal detector pitches
+and volume block depths of 1, 2 and the full depth. Maximum absolute
+errors for the projection, adjoint and the difference between the inner
+products `<Ax, y>` and `<x, Aᵀy>` must each be below `1e-6` on this fixture.
+Other tests cover shared faces, simultaneous plane crossings, segment
+endpoints, updates from multiple workgroups and rejected inputs.
+
+### FDK operator measurements
 
 Maximum absolute errors for the 17 × 19 detector on the M1 machine are
 recorded in the JSON test properties. Thresholds follow the CPU weighting
