@@ -78,7 +78,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${LIBCBCT_SOURCES} ${LIBCBCT
 
 target_include_directories(${LIBCBCT}
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-  PRIVATE ${PROJECT_SOURCE_DIR}/submodules/jsonhpp/include ${OpenCV_INCLUDE_DIRS})
+  PRIVATE ${OpenCV_INCLUDE_DIRS})
 
 target_compile_definitions(${LIBCBCT} PUBLIC $<$<CONFIG:Release>:LIBCBCT_DISABLE_ASSERT>)
 if (MSVC)
@@ -87,8 +87,7 @@ else()
   target_compile_options(${LIBCBCT} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wno-format-security>)
 endif()
 
-# Only image I/O is needed by the library itself
-target_link_libraries(${LIBCBCT} PRIVATE opencv_core opencv_imgcodecs)
+target_link_libraries(${LIBCBCT} PRIVATE nlohmann_json::nlohmann_json opencv_core opencv_imgcodecs)
 
 if (LIBCBCT_WITH_OPENMP)
   target_link_libraries(${LIBCBCT} PUBLIC OpenMP::OpenMP_CXX)
@@ -104,12 +103,9 @@ add_dependencies(${LIBCBCT} cbct_slang_vulkan_kernels)
 # ===============================================
 add_executable(${LIBCBCT_EXE} main.cpp)
 
-target_include_directories(${LIBCBCT_EXE} PRIVATE
-  ${PROJECT_SOURCE_DIR}/submodules/cxxopts/include
-  ${PROJECT_SOURCE_DIR}/submodules/jsonhpp/include
-  ${OpenCV_INCLUDE_DIRS})
+target_include_directories(${LIBCBCT_EXE} PRIVATE ${OpenCV_INCLUDE_DIRS})
 
-target_link_libraries(${LIBCBCT_EXE} PRIVATE ${LIBCBCT} opencv_core opencv_highgui)
+target_link_libraries(${LIBCBCT_EXE} PRIVATE ${LIBCBCT} cxxopts::cxxopts opencv_core opencv_highgui)
 
 if (MSVC)
   target_compile_definitions(${LIBCBCT_EXE} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)

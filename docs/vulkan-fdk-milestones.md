@@ -2,7 +2,7 @@
 
 計画の起点は `dev` の `64cefc2`（2026-12-21 に確認）。チェック欄は各マイルストーンの完了条件を表す。
 
-**M6 の実装と Linux 検証を完了。M5 の Apple Silicon 実測は使用した ICD が未確認。** [M1 の基準値](benchmarks/vulkan-fdk-baseline.md)、[M2・M3 の検証結果](../tests/README.md#independent-reference-and-vulkan-operators)、[M4・M5 の計測結果](benchmarks/vulkan-fdk-operators.md)と [macOS の実行手順](benchmarks/vulkan-fdk-operators.md#macos)を参照。
+**M6 の実装と Linux・macOS・Windows の実機テストを完了。M5 の Apple Silicon 実測は使用した ICD が未確認。** [M1 の基準値](benchmarks/vulkan-fdk-baseline.md)、[M2・M3 の検証結果](../tests/README.md#independent-reference-and-vulkan-operators)、[M4・M5 の計測結果](benchmarks/vulkan-fdk-operators.md)と [macOS の実行手順](benchmarks/vulkan-fdk-operators.md#macos)を参照。
 
 **ゴールは、ライブラリと CLI が同じ Vulkan オペレータで FDK 再構成を実行し、その結果を独立した CPU 参照実装で検証できること。** CPU 参照実装はテスト専用とし、製品のバックエンドや実行時のフォールバックには使わない。対象は Ram-Lak と Shepp-Logan を使う FDK に限る。
 
@@ -83,4 +83,4 @@ M4 の精度基準を満たし、M5 の結果からサポート範囲と既知�
 - NVIDIA GeForce RTX 3080 Laptop GPU と Mesa Lavapipe で各 194 件合格。公開ヘッダを使用する最小アプリ、廃止した CLI 設定とドライバー未検出の診断を含む。`LIBCBCT_REFERENCE_ONLY=ON` の独立ビルドではドライバーなしで 6 件合格。
 - CLI で 17×19 の 16 ビット TIFF 7 枚を 17³ に再構成した。既定設定と Shepp-Logan・デバイス・SPIR-V ディレクトリの明示指定は同一の出力だった。Ram-Lak では異なる出力となり、各ファイルは 9,826 バイトだった。
 - [FDK レシピ](../src/Reconstruction/detail/FdkRecipe.h)で投影順を保ち、角度を `(-π, π]` に収めて倍精度で計算し、最後に単精度へ変換する。符号付き矩形入力の FP64 参照に対する最大絶対誤差は NVIDIA で Ram-Lak が 1.17002e-6 から 5.55035e-7、Shepp-Logan が 8.84117e-7 から 4.32259e-7 に改善した。合格基準は引き続き 1e-6 未満。
-- M6 の Windows・macOS ビルドと GitHub Actions の実行結果は未確認。
+- macOS と Windows の実機で各 194 件が合格し、実データの再構成も確認した。これはトラックバーの警告修正と FetchContent 移行前の結果。GitHub Actions の実行結果は未確認。

@@ -89,6 +89,19 @@ find_program(SLANGC_EXECUTABLE NAMES slangc
   HINTS "${slang_ROOT}" "$ENV{SLANG_ROOT}" "$ENV{VULKAN_SDK}" PATH_SUFFIXES bin REQUIRED)
 include(cmake/SlangKernels.cmake)
 
+# Header-only dependencies for the library and CLI.
+FetchContent_Declare(
+  nlohmann_json
+  URL https://codeload.github.com/nlohmann/json/tar.gz/c8b66cf36e9e00516fd8cebaf15787ec031f5ae0
+  URL_HASH SHA256=ed20fe04a57f8486270f28e5a22d57b2718cefaa1c6e40f27c8864e9fe14a429
+)
+FetchContent_Declare(
+  cxxopts
+  URL https://codeload.github.com/jarro2783/cxxopts/tar.gz/929bf2de375dba6f3a24a3a8fe681389b2b58a5b
+  URL_HASH SHA256=6667e61f6fccfba570d9eb523ea3e2a78297681ee2cec8ddc3a81e54101a70c5
+)
+FetchContent_MakeAvailable(nlohmann_json cxxopts)
+
 # ===============================================
 # OpenCV
 # ===============================================

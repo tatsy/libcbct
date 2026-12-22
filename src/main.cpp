@@ -142,9 +142,12 @@ int run(int argc, char **argv) {
         return 0;
     }
 
-    int initPos = volSize / 2;
+    const int initPos = volSize / 2;
     cv::namedWindow("volume", cv::WINDOW_AUTOSIZE);
-    cv::createTrackbar("#slice", "volume", &initPos, volSize - 1, onTrackbar, &tomogram);
+    if (volSize > 1) {
+        cv::createTrackbar("#slice", "volume", nullptr, volSize - 1, onTrackbar, &tomogram);
+        cv::setTrackbarPos("#slice", "volume", initPos);
+    }
     onTrackbar(initPos, &tomogram);
 
     cv::waitKey(0);

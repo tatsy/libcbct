@@ -12,11 +12,13 @@ An independent FP64 CPU implementation supplies reference results for tests.
 Use CMake 3.24+, a C++20 compiler with `std::format`, Vulkan headers including
 Vulkan-Hpp, a Vulkan loader and the Slang compiler (`slangc`). Set
 `VULKAN_SDK` or pass `-DSLANGC_EXECUTABLE=/path/to/slangc` if needed.
-CMake fetches VMA and builds OpenCV if no local OpenCV package is found.
-Tests also fetch GoogleTest.
+CMake fetches VMA, nlohmann/json and cxxopts and builds OpenCV if no local
+OpenCV package is found. Tests also fetch GoogleTest. No Git submodules are
+required. To use local source trees for the header-only dependencies, set
+`FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON` and `FETCHCONTENT_SOURCE_DIR_CXXOPTS`.
 
 ```sh
-git clone --recurse-submodules https://github.com/tatsy/libcbct.git
+git clone https://github.com/tatsy/libcbct.git
 cd libcbct
 cmake -S . -B build/vulkan -DCMAKE_BUILD_TYPE=Release -DLIBCBCT_BUILD_TESTS=ON
 cmake --build build/vulkan --config Release --parallel

@@ -97,7 +97,6 @@ NVIDIA 実機で `shaderStorageBufferArrayDynamicIndexing` は有効。Storage B
 リポジトリのルートで実行する。[既存の macOS プリセット](../../CMakePresets.json)は Ninja を使用する。Vulkan SDK、Slang、使用する ICD のマニフェストを用意する。KosmicKrisp と MoltenVK を切り替えるときは `Vulkan_LIBRARY` が Vulkan ローダーを指していることを確認する。MoltenVK に直接リンクしたビルドでは ICD を切り替えられない。
 
 ```sh
-git submodule update --init --recursive
 cmake --preset macos-vulkan-release
 cmake --build --preset macos-vulkan-release
 cmake --build --preset macos-vulkan-release --target cbct_fdk_gpu_benchmark
