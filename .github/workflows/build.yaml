@@ -126,7 +126,7 @@ jobs:
 
       - name: Check Vulkan test coverage
         working-directory: ${{ runner.workspace }}/build
-        shell: ${{ runner.os == 'Windows' && 'python' || 'python3 {0}' }}
+        shell: ${{ matrix.os == 'windows-latest' && 'python' || 'python3 {0}' }}
         run: |
           import os
           import xml.etree.ElementTree as ET
