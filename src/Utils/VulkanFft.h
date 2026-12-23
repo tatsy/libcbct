@@ -8,6 +8,7 @@ namespace libcbct {
 // All buffers in one call must be disjoint. Execution stays on the GPU.
 class LIBCBCT_API VulkanFftPlan {
 public:
+    // An empty directory selects the kernels generated when the library was built.
     VulkanFftPlan(const VulkanComputeContext &context, const std::filesystem::path &kernelDirectory, int length,
                   int rows);
     ~VulkanFftPlan();

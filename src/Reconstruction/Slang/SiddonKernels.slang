@@ -77,6 +77,14 @@ void siddonKernel(uint3 threadID : SV_DispatchThreadID, uniform SiddonParameters
     float3 next;
     [unroll]
     for (int axis = 0; axis < 3; ++axis) {
+        // A grazing ray can round onto a face it has not crossed yet,
+        // especially when restarting inside the grid at a Z block boundary.
+        // Check the entry face with the same plane times used for traversal.
+        int previous = cell[axis] - int(sign(direction[axis]));
+        if (previous >= first[axis] && previous < end[axis] &&
+            nextPlane(previous, lo[axis], origin[axis], direction[axis], leave) > enter) {
+            cell[axis] = previous;
+        }
         next[axis] = nextPlane(cell[axis], lo[axis], origin[axis], direction[axis], leave);
     }
 

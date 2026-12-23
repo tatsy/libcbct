@@ -61,6 +61,8 @@ public:
     void download(ConstProjectionView source, std::span<float> output);
     void download(ConstVolumeView source, std::span<float> output);
     void zero(VolumeView volume);
+    // Submit pending commands and wait for completion. Call periodically
+    // when recording many views with individual operators.
     void synchronize();
 
     // Check shapes and device limits without allocating the tensors.

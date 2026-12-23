@@ -160,7 +160,7 @@ TEST_F(VulkanKernelTest, LongRealFftRowsPreserveUnitAmplitudeSignals) {
 }
 
 TEST_F(VulkanKernelTest, RealInverseIgnoresImaginaryEndpoints) {
-    VulkanFftPlan fft(*context, LIBCBCT_SLANG_KERNEL_DIR, 4, 1);
+    VulkanFftPlan fft(*context, {}, 4, 1);
     const std::array<std::complex<float>, 3> bins{ { { 1, 7 }, { 2, -3 }, { 4, 5 } } };
     const auto spectrum = context->createBuffer(fft.spectrumBytes(), VulkanBufferMemory::Upload);
     const auto inverse = context->createBuffer(fft.workspaceBytes(), VulkanBufferMemory::Readback);
@@ -175,6 +175,7 @@ TEST_F(VulkanKernelTest, RealInverseIgnoresImaginaryEndpoints) {
 }
 
 TEST_F(VulkanKernelTest, RealFftRejectsInvalidShapesAndOverlappingRanges) {
+    EXPECT_THROW(VulkanFftPlan(*context, "missing-fft-kernel-directory", 8, 1), IOError);
     EXPECT_THROW(VulkanFftPlan(*context, LIBCBCT_SLANG_KERNEL_DIR, 3, 1), InvalidArgument);
     EXPECT_THROW(VulkanFftPlan(*context, LIBCBCT_SLANG_KERNEL_DIR, 8, 0), InvalidArgument);
     VulkanFftPlan fft(*context, LIBCBCT_SLANG_KERNEL_DIR, 16, 2);

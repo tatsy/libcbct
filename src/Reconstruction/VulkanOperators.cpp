@@ -1,6 +1,7 @@
 #include "VulkanOperators.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
@@ -23,6 +24,20 @@ namespace {
 constexpr std::size_t kVolumeBlocks = LIBCBCT_VOLUME_BLOCKS;
 constexpr std::size_t kBlockBytes = std::size_t{ 1 } << 30;
 constexpr std::size_t kViewsPerBatch = 16;
+
+// Compute each rotation once per view for both FDK and Siddon.
+std::array<float, 2> viewRotation(float theta) {
+    const double angle = theta;
+    std::array rotation{ static_cast<float>(std::cos(angle)), static_cast<float>(std::sin(angle)) };
+    // Preserve exact parallel rays on voxel faces at cardinal views.
+    const double quarter = static_cast<double>(kHalfPi);
+    if (std::abs(theta) <= static_cast<float>(kTwoPi)
+        && theta == static_cast<float>(std::round(angle / quarter) * quarter)) {
+        rotation[0] = std::round(rotation[0]);
+        rotation[1] = std::round(rotation[1]);
+    }
+    return rotation;
+}
 
 std::size_t sumBytes(std::initializer_list<std::size_t> sizes) {
     std::size_t total = 0;
@@ -79,7 +94,7 @@ struct VulkanExecutionState {
     VulkanExecutionState(ExecutionContext identity, std::filesystem::path path, int index)
         : context(std::move(identity))
         , device(index)
-        , directory(path.empty() ? std::filesystem::path(LIBCBCT_SLANG_KERNEL_DIR) : std::move(path)) {
+        , directory(std::move(path)) {
         const auto &info = device.deviceInfo();
         if (info.maxWorkGroupInvocations < 256 || info.maxWorkGroupSize[0] < 16 || info.maxWorkGroupSize[1] < 16) {
             throw VulkanUnavailable("Vulkan FDK requires 16 x 16 x 1 compute workgroups");
@@ -592,7 +607,7 @@ void VulkanFdkBackprojection::accumulate(ConstProjectionView filtered, VolumeVie
     op.back.setBufferArray("volume", op.descriptors);
     op.back.setUniform("blockDepth", static_cast<std::uint32_t>(output.blockDepth));
     op.back.setUniform("sliceStride", static_cast<std::uint32_t>(output.strideBytes / sizeof(float)));
-    op.back.setUniform("theta", theta);
+    op.back.setUniform("rotation", viewRotation(theta));
     op.back.setUniform("scale", scale);
     const auto [x, y, z] = op.shapes.volume;
     op.back.dispatch(op.state->batch(), groups({ x, y }, z));
@@ -659,16 +674,7 @@ struct VulkanSiddonProjector::Impl {
         if (voxels.shape() != volume || voxels.overlaps(pixels) || !std::isfinite(theta)) {
             throw InvalidArgument("Invalid Siddon volume, overlapping buffers or non-finite angle");
         }
-        const double angle = theta;
-        float rotation[] = { static_cast<float>(std::cos(angle)), static_cast<float>(std::sin(angle)) };
-        // Preserve exact parallel rays on voxel faces at cardinal views.
-        const double quarter = static_cast<double>(kHalfPi);
-        if (std::abs(theta) <= static_cast<float>(kTwoPi)
-            && theta == static_cast<float>(std::round(angle / quarter) * quarter)) {
-            rotation[0] = std::round(rotation[0]);
-            rotation[1] = std::round(rotation[1]);
-        }
-        trace.setUniform("rotation", rotation);
+        trace.setUniform("rotation", viewRotation(theta));
         trace.setUniform("adjoint", adjoint ? 1 : 0);
         trace.setUniform("sliceStride", static_cast<std::uint32_t>(storage.strideBytes / sizeof(float)));
         trace.setBuffer("projection", projection);

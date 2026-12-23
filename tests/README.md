@@ -41,7 +41,10 @@ and volume block depths of 1, 2 and the full depth. Maximum absolute
 errors for the projection, adjoint and the difference between the inner
 products `<Ax, y>` and `<x, Aᵀy>` must each be below `1e-6` on this fixture.
 Other tests cover shared faces, simultaneous plane crossings, segment
-endpoints, updates from multiple workgroups and rejected inputs.
+endpoints, updates from multiple workgroups and rejected inputs. A grazing
+ray checks the inner products with different forward and adjoint block
+depths. An off-center voxel checks detector axes and rotation against
+`vox2pix` to within a quarter pixel at five angles.
 
 ### FDK operator measurements
 

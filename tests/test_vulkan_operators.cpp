@@ -9,6 +9,7 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "FdkReference.h"
@@ -468,6 +469,10 @@ TEST_F(VulkanOperators, SiddonMatchesIndependentWeightsAndAdjointAcrossBlocks) {
         for (std::size_t i = 0; i < angles.size(); ++i) {
             projector.project(volume, forward.slice(i), angles[i]);
             projector.adjointAdd(data.slice(i), adjoint, angles[i]);
+            // Also exercise periodic submission with a final partial batch.
+            if (depth == 1 && (i + 1) % 2 == 0) {
+                session->synchronize();
+            }
         }
         EXPECT_EQ(session->statistics().bufferAllocations, before.bufferAllocations);
         EXPECT_EQ(session->statistics().transferBytes, before.transferBytes);
@@ -490,6 +495,71 @@ TEST_F(VulkanOperators, SiddonMatchesIndependentWeightsAndAdjointAcrossBlocks) {
     RecordProperty("max_forward_error", std::format("{:.9g}", forwardError));
     RecordProperty("max_adjoint_error", std::format("{:.9g}", adjointError));
     RecordProperty("max_dot_error", std::format("{:.9g}", dotError));
+}
+
+TEST_F(VulkanOperators, SiddonKeepsGrazingRaysMatchedAcrossDifferentBlockDepths) {
+    // The ray to the last detector row crosses a Z block boundary before y=0.
+    // At block entry, adding the Y grid offset rounds the coordinate to 4.
+    const Geometry g(vec2i(1, 3), vec2f(8, 2.5f), vec3i(4, 8, 6), 4, 8);
+    const VulkanSiddonProjector projector(*session, g);
+    constexpr float theta = -1e-7f;
+    std::array<float, 4 * 8 * 6> x{}, aty{};
+    for (int i = 0; i < 4 * 8 * 6; ++i) {
+        x[i] = (i / 4) % 8 == 3 ? 1.0f : 0.0f;
+    }
+    const std::array y{ 0.0f, 0.0f, 1.0f };
+    std::array<float, 3> ax{};
+    auto input = session->allocateProjection({ 1, 3 });
+    auto output = session->allocateProjection({ 1, 3 });
+    session->upload(y, input);
+    const double expected = 2.0 * std::hypot(1.0, 1.25 / 4.0);
+    for (const auto &[forwardDepth, adjointDepth] : { std::pair{ 1, 6 }, std::pair{ 6, 1 } }) {
+        SCOPED_TRACE(forwardDepth);
+        auto volume = session->allocateVolume({ 4, 8, 6 }, forwardDepth);
+        auto adjoint = session->allocateVolume({ 4, 8, 6 }, adjointDepth);
+        session->upload(x, volume);
+        session->zero(adjoint);
+        projector.project(volume, output, theta);
+        projector.adjointAdd(input, adjoint, theta);
+        session->download(output, ax);
+        session->download(adjoint, aty);
+        double dot = 0;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            dot += double(x[i]) * aty[i];
+        }
+        EXPECT_NEAR(ax[2], expected, 1e-6);
+        EXPECT_NEAR(dot, expected, 1e-6);
+        EXPECT_NEAR(ax[2], dot, 1e-6);
+    }
+}
+
+TEST_F(VulkanOperators, SiddonFootprintFollowsVox2Pix) {
+    // A voxel covers about 32 x 16 pixels at isocenter. A fine detector
+    // keeps sampling bias small compared with a change of axis or rotation.
+    constexpr int width = 256, height = 160;
+    const Geometry g(vec2i(width, height), vec2f(0.125f, 0.25f), vec3i(8, 8, 8), 500, 1000);
+    const VulkanSiddonProjector projector(*session, g);
+    const vec3i voxel(5, 3, 5);
+    std::vector<float> x(8 * 8 * 8), pixels(width * height);
+    x[(voxel.z * 8 + voxel.y) * 8 + voxel.x] = 1;
+    auto volume = session->allocateVolume({ 8, 8, 8 }, 3);
+    auto view = session->allocateProjection({ width, height });
+    session->upload(x, volume);
+    for (const float theta : { 0.0f, -0.55f, 0.9f, static_cast<float>(kHalfPi), static_cast<float>(kPi) }) {
+        SCOPED_TRACE(theta);
+        projector.project(volume, view, theta);
+        session->download(view, pixels);
+        double total = 0, u = 0, v = 0;
+        for (int i = 0; i < width * height; ++i) {
+            total += pixels[i];
+            u += (i % width + 0.5) * pixels[i];
+            v += (i / width + 0.5) * pixels[i];
+        }
+        ASSERT_GT(total, 0);
+        const auto expected = vox2pix(voxel, theta, g);
+        EXPECT_NEAR(u / total, expected.x, 0.25);
+        EXPECT_NEAR(v / total, expected.y, 0.25);
+    }
 }
 
 TEST_F(VulkanOperators, SiddonParallelRaysUseHalfOpenFacesAndAccumulateOnDevice) {
