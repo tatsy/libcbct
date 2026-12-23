@@ -32,13 +32,13 @@ struct BackProjectionParameters {
     int detWidth;
     int detHeight;
     FdkGeometry geometry;
-    float theta;
+    float2 rotation;
     float scale;
 };
 
-float3 projectPoint(float3 xyz, float theta, FdkGeometry geometry) {
-    float cosTheta = cos(theta);
-    float sinTheta = sin(theta);
+float3 projectPoint(float3 xyz, float2 rotation, FdkGeometry geometry) {
+    float cosTheta = rotation.x;
+    float sinTheta = rotation.y;
     float L = xyz.x * cosTheta - xyz.y * sinTheta + geometry.sod;
     float vy = xyz.x * sinTheta + xyz.y * cosTheta;
     float u = vy * geometry.sdd / L;
@@ -48,11 +48,11 @@ float3 projectPoint(float3 xyz, float theta, FdkGeometry geometry) {
     return float3(detectorUV, w);
 }
 
-float3 voxelToPixel(int3 voxel, float theta, FdkGeometry geometry) {
+float3 voxelToPixel(int3 voxel, float2 rotation, FdkGeometry geometry) {
     float3 center = float3(geometry.volSize) * 0.5f - 0.5f;
     float voxelSize = (geometry.detSize.x * geometry.pixSize.x) *
                       (geometry.sod / geometry.sdd) / geometry.volSize.x;
-    return projectPoint((float3(voxel) - center) * voxelSize, theta, geometry);
+    return projectPoint((float3(voxel) - center) * voxelSize, rotation, geometry);
 }
 
 float bilinearSample(StructuredBuffer<float> image, int width, int height, float x, float y) {
@@ -110,7 +110,7 @@ void backProjectionBlocksKernel(uint3 threadID : SV_DispatchThreadID, uniform Ba
         voxel.z >= params.geometry.volSize.z) {
         return;
     }
-    float3 uvw = voxelToPixel(voxel, params.theta, params.geometry);
+    float3 uvw = voxelToPixel(voxel, params.rotation, params.geometry);
     if (uvw.x >= 0.0f && uvw.y >= 0.0f && uvw.x < params.detWidth && uvw.y < params.detHeight) {
         float value = bilinearSample(params.filtered, params.detWidth, params.detHeight,
                                      uvw.x - 0.5f, uvw.y - 0.5f);

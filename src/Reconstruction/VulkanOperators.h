@@ -42,7 +42,7 @@ struct VulkanFdkStatistics {
 // boundaries. Operators only record work. Serialize calls using the same session.
 class LIBCBCT_API VulkanExecutionSession {
 public:
-    explicit VulkanExecutionSession(std::filesystem::path kernelDirectory, int deviceIndex = -1);
+    explicit VulkanExecutionSession(std::filesystem::path kernelDirectory = {}, int deviceIndex = -1);
     VulkanExecutionSession(const VulkanExecutionSession &) = delete;
     VulkanExecutionSession &operator=(const VulkanExecutionSession &) = delete;
 
@@ -61,6 +61,8 @@ public:
     void download(ConstProjectionView source, std::span<float> output);
     void download(ConstVolumeView source, std::span<float> output);
     void zero(VolumeView volume);
+    // Submit pending commands and wait for completion. Call periodically
+    // when recording many views with individual operators.
     void synchronize();
 
     // Check shapes and device limits without allocating the tensors.
@@ -73,6 +75,7 @@ private:
     friend class VulkanWeightAndPad;
     friend class VulkanProjectionFilter;
     friend class VulkanFdkBackprojection;
+    friend class VulkanSiddonProjector;
 };
 
 class LIBCBCT_API VulkanWeightAndPad final : public WeightAndPad {
@@ -103,6 +106,18 @@ public:
     VulkanFdkBackprojection(VulkanExecutionSession &session, const Geometry &geometry);
     ~VulkanFdkBackprojection() override;
     void accumulate(ConstProjectionView filtered, VolumeView volume, float theta, float scale) const override;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+class LIBCBCT_API VulkanSiddonProjector final : public SiddonProjector {
+public:
+    VulkanSiddonProjector(VulkanExecutionSession &session, const Geometry &geometry);
+    ~VulkanSiddonProjector() override;
+    void project(ConstVolumeView volume, ProjectionView projection, float theta) const override;
+    void adjointAdd(ConstProjectionView projection, VolumeView volume, float theta) const override;
 
 private:
     struct Impl;

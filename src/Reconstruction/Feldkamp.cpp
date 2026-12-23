@@ -25,9 +25,6 @@ Feldkamp::Feldkamp(RampFilter filter)
 
 Feldkamp::Feldkamp(FeldkampOptions options) {
     detail::validateRampFilter(options.filter);
-    if (options.kernelDirectory.empty()) {
-        options.kernelDirectory = LIBCBCT_SLANG_KERNEL_DIR;
-    }
     state_ = std::make_shared<State>(std::move(options));
 }
 

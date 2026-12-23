@@ -31,4 +31,15 @@ public:
     virtual void accumulate(ConstProjectionView filtered, VolumeView volume, float theta, float scale) const = 0;
 };
 
+// A matched pair for one view at theta radians. Each detector pixel represents
+// one source-to-pixel-center segment. Both directions use physical lengths.
+class SiddonProjector {
+public:
+    virtual ~SiddonProjector() = default;
+    // Overwrite the projection with A(theta) * volume, including zero for missed rays.
+    virtual void project(ConstVolumeView volume, ProjectionView projection, float theta) const = 0;
+    // Add A(theta)^T * projection to the volume, with no angular or FDK weighting.
+    virtual void adjointAdd(ConstProjectionView projection, VolumeView volume, float theta) const = 0;
+};
+
 }  // namespace libcbct

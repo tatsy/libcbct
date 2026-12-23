@@ -1,6 +1,7 @@
 #include "VulkanOperators.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
@@ -10,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/Constants.h"
 #include "Common/ProgressBar.h"
 #include "Utils/SlangSpirvKernel.h"
 #include "Utils/VulkanFft.h"
@@ -22,6 +24,20 @@ namespace {
 constexpr std::size_t kVolumeBlocks = LIBCBCT_VOLUME_BLOCKS;
 constexpr std::size_t kBlockBytes = std::size_t{ 1 } << 30;
 constexpr std::size_t kViewsPerBatch = 16;
+
+// Compute each rotation once per view for both FDK and Siddon.
+std::array<float, 2> viewRotation(float theta) {
+    const double angle = theta;
+    std::array rotation{ static_cast<float>(std::cos(angle)), static_cast<float>(std::sin(angle)) };
+    // Preserve exact parallel rays on voxel faces at cardinal views.
+    const double quarter = static_cast<double>(kHalfPi);
+    if (std::abs(theta) <= static_cast<float>(kTwoPi)
+        && theta == static_cast<float>(std::round(angle / quarter) * quarter)) {
+        rotation[0] = std::round(rotation[0]);
+        rotation[1] = std::round(rotation[1]);
+    }
+    return rotation;
+}
 
 std::size_t sumBytes(std::initializer_list<std::size_t> sizes) {
     std::size_t total = 0;
@@ -343,12 +359,12 @@ VulkanFdkMemory VulkanExecutionSession::estimateFdkMemory(const Geometry &geomet
     const auto input = state_->layout(shapes.detector, projections);
     const auto output = state_->layout({ x, y }, z, 0, true);
     const auto padded = state_->layout(shapes.padded, 1);
-    const auto response = state_->layout({ shapes.padded[0], 1 }, 1);
-    const auto complexBytes = detail::checkedProduct(2, padded.bytes);
-    state_->checkBufferSize(complexBytes);
-    // Weights, filtered projection, padded rows, two complex arrays, response and dummy.
+    const auto response = state_->layout({ shapes.padded[0] / 2 + 1, 1 }, 1);
+    const auto spectrum = detail::checkedProduct(2, response.bytes, shapes.padded[1]);
+    state_->checkBufferSize(spectrum);
+    // Weights, filtered projection, padded rows, packed FFT scratch, spectrum, response and dummy.
     const auto workspace =
-        sumBytes({ input.plane, input.plane, padded.bytes, complexBytes, complexBytes, response.bytes, sizeof(float) });
+        sumBytes({ input.plane, input.plane, padded.bytes, padded.bytes, spectrum, response.bytes, sizeof(float) });
     // Bound staging by one output block or one detector plane, whichever is
     // larger. The preloaded sinogram never needs a second full-size copy.
     const auto staging = std::max(input.stride, output.stride * output.depth);
@@ -491,7 +507,7 @@ struct VulkanProjectionFilter::Impl {
     SlangSpirvKernel multiply;
     SlangSpirvKernel resolve;
     VulkanComputeBuffer spectrum;
-    VulkanComputeBuffer inverse;
+    VulkanComputeBuffer workspace;
 
     Impl(VulkanExecutionSession &session, const Geometry &geometry, RampFilter filter)
         : state(session.state_)
@@ -499,22 +515,20 @@ struct VulkanProjectionFilter::Impl {
         , fft(state->device, state->directory, static_cast<int>(shapes.padded[0]), geometry.detSize.y)
         , multiply(state->device, state->directory, "applyFilterKernel")
         , resolve(state->device, state->directory, "resolveFilteredKernel")
-        , spectrum(state->buffer(detail::checkedProduct(shapes.padded[0], shapes.padded[1], 2, sizeof(float))))
-        , inverse(state->buffer(spectrum.size())) {
+        , spectrum(state->buffer(fft.spectrumBytes()))
+        , workspace(state->buffer(fft.workspaceBytes())) {
         const auto length = shapes.padded[0];
         const double pitch = geometry.pixSize.x * geometry.sod / geometry.sdd;
-        const auto half = makeRampResponse(length, pitch, filter);
-        std::vector<float> full(length);
-        for (std::size_t k = 0; k < length; ++k) {
-            full[k] = half[std::min(k, length - k)] / static_cast<float>(length);
+        auto coefficients = makeRampResponse(length, pitch, filter);
+        for (auto &value : coefficients) {
+            value /= static_cast<float>(length);
         }
-        auto response = session.allocateProjection({ length, 1 });
-        session.upload(full, response);
+        auto response = session.allocateProjection({ coefficients.size(), 1 });
+        session.upload(coefficients, response);
         multiply.setBuffer("spectrum", spectrum);
-        multiply.setBuffer("response", state->projection(response, { length, 1 }));
-        multiply.setUniform("nFreq", static_cast<int>(length));
+        multiply.setBuffer("response", state->projection(response, response.shape()));
+        multiply.setUniform("nFreq", static_cast<int>(coefficients.size()));
         multiply.setUniform("detHeight", geometry.detSize.y);
-        resolve.setBuffer("inverse", inverse);
         resolve.setUniform("length", static_cast<int>(length));
         resolve.setUniform("detWidth", geometry.detSize.x);
         resolve.setUniform("detHeight", geometry.detSize.y);
@@ -539,10 +553,10 @@ void VulkanProjectionFilter::apply(ProjectionView padded, ProjectionView filtere
     op.resolve.setBuffer("padded", input);
     op.resolve.setBuffer("filtered", output);
     auto &batch = op.state->batch();
-    op.fft.forward(batch, input, op.spectrum);
-    op.multiply.dispatch(batch, groups(op.shapes.padded));
-    op.fft.inverse(batch, op.spectrum, op.inverse);
-    op.resolve.dispatch(batch, groups(op.shapes.padded));
+    op.fft.r2c(batch, input, op.spectrum, op.workspace);
+    op.multiply.dispatch(batch, groups({ op.shapes.padded[0] / 2 + 1, op.shapes.padded[1] }));
+    op.fft.c2r(batch, op.spectrum, input);
+    op.resolve.dispatch(batch, groups(op.shapes.detector));
 }
 
 struct VulkanFdkBackprojection::Impl {
@@ -593,10 +607,103 @@ void VulkanFdkBackprojection::accumulate(ConstProjectionView filtered, VolumeVie
     op.back.setBufferArray("volume", op.descriptors);
     op.back.setUniform("blockDepth", static_cast<std::uint32_t>(output.blockDepth));
     op.back.setUniform("sliceStride", static_cast<std::uint32_t>(output.strideBytes / sizeof(float)));
-    op.back.setUniform("theta", theta);
+    op.back.setUniform("rotation", viewRotation(theta));
     op.back.setUniform("scale", scale);
     const auto [x, y, z] = op.shapes.volume;
     op.back.dispatch(op.state->batch(), groups({ x, y }, z));
+}
+
+struct VulkanSiddonProjector::Impl {
+    std::shared_ptr<detail::VulkanExecutionState> state;
+    ProjectionView::Shape detector;
+    VolumeView::Shape volume;
+    SlangSpirvKernel trace;
+
+    Impl(VulkanExecutionSession &session, const Geometry &geometry)
+        : state(session.state_)
+        , trace(state->device, state->directory, "siddonKernel") {
+        const auto &d = geometry.detSize;
+        const auto &v = geometry.volSize;
+        const auto &p = geometry.pixSize;
+        const auto positive = [](float value) { return std::isfinite(value) && value > 0.0f; };
+        if (d.x <= 0 || d.y <= 0 || v.x <= 0 || v.y <= 0 || v.z <= 0 || !positive(p.x) || !positive(p.y)
+            || !positive(geometry.sod) || !positive(geometry.sdd)) {
+            throw InvalidArgument("Siddon requires positive dimensions and finite positive pitches and distances");
+        }
+        // Half-pixel centers and successive voxel faces must remain distinct in FP32.
+        if (std::max(d.x, d.y) > (1 << 23) || std::max({ v.x, v.y, v.z }) > (1 << 24)) {
+            throw InvalidArgument("Siddon grid exceeds float32 coordinate precision");
+        }
+        detector = { static_cast<std::size_t>(d.x), static_cast<std::size_t>(d.y) };
+        volume = { static_cast<std::size_t>(v.x), static_cast<std::size_t>(v.y), static_cast<std::size_t>(v.z) };
+        state->layout(detector, 1);
+        state->layout({ volume[0], volume[1] }, volume[2], 0, true);
+        const auto dispatch = groups(detector);
+        const auto &limits = state->device.deviceInfo().maxWorkGroupCount;
+        if (dispatch[0] > limits[0] || dispatch[1] > limits[1]) {
+            throw InvalidArgument("Siddon detector exceeds device dispatch limits");
+        }
+
+        // Same isotropic voxel spacing as vox2pix. Distances and projected
+        // pixel pitches in the shader are relative to this spacing.
+        const double step = static_cast<double>(v.x) / d.x;
+        const double spacing = static_cast<double>(p.x) * geometry.sod / geometry.sdd / step;
+        const float pixelStep[] = { static_cast<float>(step), static_cast<float>(step * p.y / p.x) };
+        const auto source = static_cast<float>(geometry.sod / spacing);
+        const auto detectorDistance = static_cast<float>((static_cast<double>(geometry.sdd) - geometry.sod) / spacing);
+        const double slope = std::hypot(double(d.x) * p.x, double(d.y) * p.y) / (2.0 * geometry.sdd);
+        if (!positive(static_cast<float>(spacing)) || !positive(pixelStep[1]) || !positive(source)
+            || !std::isfinite(detectorDistance) || !std::isfinite(pixelStep[1] * d.y)
+            || slope * slope > std::numeric_limits<float>::max()
+            || !positive(static_cast<float>(spacing * std::hypot(1.0, slope)))) {
+            throw InvalidArgument("Siddon ray geometry exceeds float32 range");
+        }
+        const std::int32_t detSize[] = { d.x, d.y };
+        const std::int32_t volSize[] = { v.x, v.y, v.z };
+        trace.setUniform("detSize", detSize);
+        trace.setUniform("volSize", volSize);
+        trace.setUniform("pixelStep", pixelStep);
+        trace.setUniform("spacing", static_cast<float>(spacing));
+        trace.setUniform("sourceDistance", source);
+        trace.setUniform("detectorDistance", detectorDistance);
+    }
+
+    void apply(ConstVolumeView voxels, ConstProjectionView pixels, float theta, bool adjoint) {
+        const auto &storage = state->storage(voxels);
+        const auto projection = state->projection(pixels, detector);
+        if (voxels.shape() != volume || voxels.overlaps(pixels) || !std::isfinite(theta)) {
+            throw InvalidArgument("Invalid Siddon volume, overlapping buffers or non-finite angle");
+        }
+        trace.setUniform("rotation", viewRotation(theta));
+        trace.setUniform("adjoint", adjoint ? 1 : 0);
+        trace.setUniform("sliceStride", static_cast<std::uint32_t>(storage.strideBytes / sizeof(float)));
+        trace.setBuffer("projection", projection);
+        // Rays can occupy different blocks within a workgroup. Binding one
+        // block per dispatch avoids non-uniform descriptor indexing.
+        std::size_t first = 0;
+        for (const auto &block : storage.blocks) {
+            const auto end = std::min(volume[2], first + storage.blockDepth);
+            trace.setBuffer("volume", block);
+            trace.setUniform("firstZ", static_cast<int>(first));
+            trace.setUniform("endZ", static_cast<int>(end));
+            trace.dispatch(state->batch(), groups(detector));
+            first = end;
+        }
+    }
+};
+
+VulkanSiddonProjector::VulkanSiddonProjector(VulkanExecutionSession &session, const Geometry &geometry)
+    : impl_(std::make_unique<Impl>(session, geometry)) {
+}
+
+VulkanSiddonProjector::~VulkanSiddonProjector() = default;
+
+void VulkanSiddonProjector::project(ConstVolumeView volume, ProjectionView projection, float theta) const {
+    impl_->apply(volume, projection, theta, false);
+}
+
+void VulkanSiddonProjector::adjointAdd(ConstProjectionView projection, VolumeView volume, float theta) const {
+    impl_->apply(volume, projection, theta, true);
 }
 
 }  // namespace libcbct

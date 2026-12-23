@@ -4,7 +4,8 @@
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 
 LibCBCT reconstructs cone-beam CT volumes with the Feldkamp–Davis–Kress (FDK)
-algorithm. The C++ library and CLI run on one Vulkan device per reconstruction.
+algorithm. The C++ API also provides a Siddon forward projector and its adjoint.
+The library and CLI run on one Vulkan device per reconstruction.
 An independent FP64 CPU implementation supplies reference results for tests.
 
 ## Build and test
@@ -185,9 +186,11 @@ lower than the total heap size.
 The input contains FP32 line integrals ordered as `[x, y, view]`, with X
 contiguous. The output is an unnormalized FP32 volume ordered as `[x, y, z]`.
 The recipe weights and zero-pads each projection, filters it with a batched
-radix-2 FFT, then adds its distance-weighted backprojection to the volume.
-Projection order is preserved. Equivalent angles in `(-π, π]` are computed
-in double precision and rounded once to float for the shader.
+real FFT, then adds its distance-weighted backprojection to the volume.
+Projection order is preserved. FDK computes equivalent angles in `(-π, π]`
+in double precision and passes them to the operator as floats. FDK and Siddon
+both evaluate sine and cosine in double precision on the host and pass one
+FP32 rotation per view to the shader.
 
 FDK requires Vulkan 1.1, 16 × 16 × 1 workgroups, storage buffer array
 dynamic indexing and at least 17 storage buffer descriptors per compute
@@ -207,6 +210,74 @@ backprojection completes, before the final volume readback.
 See the [operator validation notes](tests/README.md#independent-reference-and-vulkan-operators)
 and [measurements and capacity tests](docs/benchmarks/vulkan-fdk-operators.md).
 
+### Real FFTs
+
+`VulkanFftPlan` transforms batches of FP32 rows of length `N`, a power of
+two starting at 2. `r2c(batch, input, spectrum, workspace)` packs even and
+odd samples into an `N/2`-point complex FFT. Each spectrum row contains
+`N/2 + 1` interleaved real/imaginary pairs from DC through Nyquist.
+`c2r(batch, spectrum, output)` uses the real output as its own scratch.
+Both transforms are unnormalized, so a round trip yields `N * input`.
+FDK includes the factor `1/N` in the uploaded filter coefficients.
+Use `VulkanFftPlan(context, {}, length, rows)` to load the kernels from the
+library's build directory, or pass an explicit directory when deploying them.
+
+Use `spectrumBytes()` for the compact spectrum and `workspaceBytes()` for
+each real buffer and the R2C workspace. These sizes include all rows.
+Pass disjoint ranges within each call. The full-spectrum `forward` and
+complex `inverse` methods remain available.
+
+### Siddon projection and adjoint
+
+The example computes `Aᵀ A x` over a sequence of angles, reusing one projection
+buffer on the device. Individual operators only record commands. In long
+loops, call `session.synchronize()` regularly to submit pending work and wait
+for completion. This bounds the size of each submission and reduces the risk
+of a GPU timeout. The example uses 16 views per batch. Use smaller batches
+for expensive views. The final download submits any remaining work.
+
+```cpp
+#include <libcbct.h>
+#include <span>
+#include <vector>
+
+std::vector<float> normalProjection(std::span<const float> input, std::span<const float> angles) {
+    namespace cbct = libcbct;
+    const cbct::Geometry geometry(cbct::vec2i(128, 96), cbct::vec2f(1, 1),
+                                  cbct::vec3i(64, 64, 48), 500, 1000);
+    cbct::VulkanExecutionSession session;
+    cbct::VulkanSiddonProjector rays(session, geometry);
+    auto x = session.allocateVolume({ 64, 64, 48 });
+    auto view = session.allocateProjection({ 128, 96 });
+    auto result = session.allocateVolume(x.shape());
+    session.upload(input, x);
+    session.zero(result);
+    for (std::size_t i = 0; i < angles.size(); ++i) {
+        rays.project(x, view, angles[i]);
+        rays.adjointAdd(view, result, angles[i]);
+        if ((i + 1) % 16 == 0) {
+            session.synchronize();
+        }
+    }
+    std::vector<float> output(input.size());
+    session.download(result, output);
+    return output;
+}
+```
+
+Angles are in radians and use the rotation convention of `vox2pix`.
+`project` overwrites every detector pixel with the line integral along the
+finite segment from the source to the pixel center. Voxels use half-open
+intervals with inclusive lower faces. `adjointAdd` adds the transpose using
+the same physical path lengths, without FDK weighting or angular scaling.
+One dispatch per volume block keeps each index local to its buffer. Use
+the same block depth for both volumes when possible to minimize differences
+in the order of FP32 additions. The default allocations above do this.
+The adjoint uses 32-bit integer atomic compare-and-swap for FP32 additions.
+The order of additions can change the last few bits across runs.
+
+FDK remains the only complete reconstruction algorithm in this release.
+
 ## Run
 
 ```sh
@@ -220,9 +291,10 @@ The CLI reads 16-bit TIFFs, converts transmission to line integrals,
 normalizes the reconstructed volume and writes `output/volume-512x512x512-uint16.raw`
 for the example above. Use `--no-preview` on headless systems.
 
-When relocating the binaries, copy all seven `.spv` files and their matching
+When relocating the binaries, copy all generated `.spv` files and their matching
 `.spirv.json` files from `build/vulkan/kernels/Release` together. Set
-`--spirv-dir` or `FeldkampOptions::kernelDirectory` to the new directory.
+`--spirv-dir` or `FeldkampOptions::kernelDirectory` to the new directory,
+or pass the directory to the `VulkanExecutionSession` constructor.
 The default is the build's kernel directory. Slang runs only at build time.
 
 ### File structure

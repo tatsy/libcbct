@@ -90,3 +90,18 @@ M4 の精度基準を満たし、M5 の結果からサポート範囲と既知�
 - The projection loop now submits up to 16 views per batch, with at most two batches in flight. Each completed batch advances progress and adds one fence wait. The earlier zero-wait measurements describe the original single submission.
 - On Linux, all 195 tests passed on both NVIDIA and Lavapipe. The 27 operator and FDK contract tests also passed with Vulkan synchronization validation enabled on NVIDIA. The 1024- and 1025-slice tests passed with maximum absolute errors of 1.20e-8 and 1.21e-8 respectively.
 - On Lavapipe, 180 and 720 views produced 12 and 45 progress updates respectively. Neither case transferred data or allocated new data buffers inside the projection loop.
+
+## M7 — Compact real FFTs
+
+- [x] Reuse the radix-2 stages for batched R2C and C2R transforms. Store `N/2 + 1` complex bins per row and apply the inverse normalization once in the FDK filter.
+- [x] Check the spectrum against an FP64 DFT, verify long-row round trips and update workspace estimates.
+
+## M8 — Siddon forward projection
+
+- [x] Integrate finite source-to-pixel-center rays on the session's Vulkan device. Overwrite each view, including missed rays.
+- [x] Compare physical path lengths with an independent FP64 reference and check the detector convention against `vox2pix`.
+
+## M9 — Siddon adjoint
+
+- [x] Accumulate the unweighted transpose using the same path lengths and core 32-bit integer atomics.
+- [x] Verify the inner-product identity, including grazing rays across Z block boundaries, and document [periodic synchronization](../README.md#siddon-projection-and-adjoint) for multi-view loops.

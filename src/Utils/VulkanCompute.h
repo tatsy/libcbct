@@ -53,6 +53,9 @@ public:
     // A descriptor-aligned range retaining the original allocation.
     VulkanComputeBuffer range(std::size_t offset, std::size_t bytes) const;
     bool operator==(const VulkanComputeBuffer &) const = default;
+    bool overlaps(const VulkanComputeBuffer &other) const noexcept {
+        return state_ == other.state_ && offset_ < other.offset_ + other.size_ && other.offset_ < offset_ + size_;
+    }
     // Mapped staging buffers only. Complete submitted work before host access.
     void write(std::span<const std::byte> data, std::size_t offset = 0) const;
     void read(std::span<std::byte> data, std::size_t offset = 0) const;

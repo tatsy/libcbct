@@ -78,7 +78,8 @@ struct SlangSpirvKernel::State {
 
 SlangSpirvKernel::SlangSpirvKernel(const VulkanComputeContext &context, const std::filesystem::path &directory,
                                    const std::string &entryPoint) {
-    const auto path = directory / (entryPoint + ".spirv.json");
+    const auto root = directory.empty() ? std::filesystem::path(LIBCBCT_SLANG_KERNEL_DIR) : directory;
+    const auto path = root / (entryPoint + ".spirv.json");
     std::ifstream input(path);
     if (!input) {
         throw IOError("Cannot open SPIR-V reflection file: " + path.string());
@@ -126,7 +127,7 @@ SlangSpirvKernel::SlangSpirvKernel(const VulkanComputeContext &context, const st
             }
             counts[binding.index] = binding.count;
         }
-        auto state = std::make_unique<State>(context.createKernel(directory / (entryPoint + ".spv"), counts, pushSize));
+        auto state = std::make_unique<State>(context.createKernel(root / (entryPoint + ".spv"), counts, pushSize));
         // Reflection lists fields by name, while dispatch consumes a flat array in binding order.
         std::vector<std::size_t> offsets(bufferCount + 1);
         for (std::size_t i = 0; i < counts.size(); ++i) offsets[i + 1] = offsets[i] + counts[i];

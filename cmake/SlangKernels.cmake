@@ -1,10 +1,12 @@
 set(LIBCBCT_SLANG_KERNEL_OUTPUT_DIR "${PROJECT_BINARY_DIR}/kernels/$<CONFIG>")
 set(LIBCBCT_VULKAN_VOLUME_BLOCKS 16)
 set(outputs)
-foreach(entry weightAndPadKernel applyFilterKernel backProjectionBlocksKernel
-              fftPrepareRealKernel fftPrepareComplexKernel fftStageKernel resolveFilteredKernel)
+foreach(entry weightAndPadKernel applyFilterKernel backProjectionBlocksKernel siddonKernel
+              fftPrepareRealKernel fftPrepareComplexKernel fftRealSpectrumKernel fftStageKernel resolveFilteredKernel)
   if (entry MATCHES "^(fft|resolve)")
     set(source "${PROJECT_SOURCE_DIR}/src/Reconstruction/Slang/FftKernels.slang")
+  elseif (entry STREQUAL "siddonKernel")
+    set(source "${PROJECT_SOURCE_DIR}/src/Reconstruction/Slang/SiddonKernels.slang")
   else()
     set(source "${PROJECT_SOURCE_DIR}/src/Reconstruction/Slang/FeldkampKernels.slang")
   endif()
